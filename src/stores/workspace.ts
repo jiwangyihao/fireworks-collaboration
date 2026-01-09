@@ -67,8 +67,11 @@ export const useWorkspaceStore = defineStore("workspace", {
   getters: {
     hasWorkspace: (state) => Boolean(state.current),
     selectedRepositories(state): RepositoryInfo[] {
-      return state.repositories.filter((repo) => state.selectedRepoIds.includes(repo.id));
+      return state.repositories.filter((repo) =>
+        state.selectedRepoIds.includes(repo.id)
+      );
     },
+    activeRoot: (state) => state.current?.rootPath || null,
   },
   actions: {
     setError(message: string | null) {
@@ -92,10 +95,16 @@ export const useWorkspaceStore = defineStore("workspace", {
     applyWorkspace(workspace: WorkspaceInfo) {
       this.current = workspace;
       this.repositories = workspace.repositories.slice();
-      const selected = this.selectedRepoIds.filter((id) => this.repositories.some((repo) => repo.id === id));
+      const selected = this.selectedRepoIds.filter((id) =>
+        this.repositories.some((repo) => repo.id === id)
+      );
       this.selectedRepoIds = selected;
     },
-    async createWorkspace(payload: { name: string; rootPath: string; metadata?: Record<string, string> }) {
+    async createWorkspace(payload: {
+      name: string;
+      rootPath: string;
+      metadata?: Record<string, string>;
+    }) {
       this.loadingWorkspace = true;
       try {
         const ws = await createWorkspaceApi(payload);
@@ -146,9 +155,18 @@ export const useWorkspaceStore = defineStore("workspace", {
       if (!this.hasWorkspace) return;
       const repos = await listRepositoriesApi();
       this.repositories = repos;
-      this.selectedRepoIds = this.selectedRepoIds.filter((id) => repos.some((repo) => repo.id === id));
+      this.selectedRepoIds = this.selectedRepoIds.filter((id) =>
+        repos.some((repo) => repo.id === id)
+      );
     },
-    async addRepository(request: { id: string; name: string; path: string; remoteUrl: string; tags?: string[]; enabled?: boolean }) {
+    async addRepository(request: {
+      id: string;
+      name: string;
+      path: string;
+      remoteUrl: string;
+      tags?: string[];
+      enabled?: boolean;
+    }) {
       await addRepositoryApi(request);
       await this.refreshRepositories();
     },
@@ -177,7 +195,10 @@ export const useWorkspaceStore = defineStore("workspace", {
       this.statusQuery = { ...this.statusQuery, ...query };
     },
     setStatusFilter(update: Partial<WorkspaceStatusFilter>) {
-      const base = { ...this.statusQuery.filter, ...update } as WorkspaceStatusFilter;
+      const base = {
+        ...this.statusQuery.filter,
+        ...update,
+      } as WorkspaceStatusFilter;
       this.statusQuery = { ...this.statusQuery, filter: base };
     },
     async fetchStatuses(options?: WorkspaceStatusQuery) {
@@ -231,22 +252,25 @@ export const useWorkspaceStore = defineStore("workspace", {
     async startBatchClone(request: WorkspaceBatchCloneRequest) {
       const taskId = await workspaceBatchCloneApi(request);
       this.lastBatchTaskId = taskId;
-       this.lastBatchOperation = "clone";
+      this.lastBatchOperation = "clone";
       return taskId;
     },
     async startBatchFetch(request: WorkspaceBatchFetchRequest) {
       const taskId = await workspaceBatchFetchApi(request);
       this.lastBatchTaskId = taskId;
-       this.lastBatchOperation = "fetch";
+      this.lastBatchOperation = "fetch";
       return taskId;
     },
     async startBatchPush(request: WorkspaceBatchPushRequest) {
       const taskId = await workspaceBatchPushApi(request);
       this.lastBatchTaskId = taskId;
-       this.lastBatchOperation = "push";
+      this.lastBatchOperation = "push";
       return taskId;
     },
-    async exportTeamConfig(destination?: string, options?: TemplateExportOptions) {
+    async exportTeamConfig(
+      destination?: string,
+      options?: TemplateExportOptions
+    ) {
       const path = await exportTeamConfigTemplate(destination, options);
       return path;
     },

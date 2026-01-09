@@ -673,6 +673,14 @@ pub struct BranchInfo {
     pub commit: Option<String>,
 }
 
+/// File status information.
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFileStatus {
+    pub path: String,
+    pub status: String, // 'staged', 'modified', 'untracked', 'conflicted', 'staged_modified'
+}
+
 /// Repository status information.
 #[derive(Clone, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -686,7 +694,9 @@ pub struct RepoStatus {
     pub ahead: u32,
     pub behind: u32,
     pub branches: Vec<BranchInfo>,
+
     pub tracking_branch: Option<String>,
+    pub files: Vec<GitFileStatus>,
 }
 
 /// List all branches in a Git repository.
@@ -787,7 +797,6 @@ pub async fn git_repo_status(dest: String) -> Result<RepoStatus, String> {
 
     let repo = Repository::open(path).map_err(|e| format!("Failed to open repository: {}", e))?;
 
-    // Get current branch
     let head = repo.head().ok();
     let current_branch = if let Some(ref h) = head {
         if h.is_branch() {
@@ -810,27 +819,55 @@ pub async fn git_repo_status(dest: String) -> Result<RepoStatus, String> {
         .statuses(None)
         .map_err(|e| format!("Failed to get status: {}", e))?;
 
+    let mut files = Vec::new();
+
     for entry in statuses.iter() {
         let status = entry.status();
+        let path = entry.path().unwrap_or("").to_string();
+        let mut file_status = String::new();
 
-        if status.contains(git2::Status::WT_NEW) {
+        let is_staged = status.intersects(
+            git2::Status::INDEX_NEW
+                | git2::Status::INDEX_MODIFIED
+                | git2::Status::INDEX_DELETED
+                | git2::Status::INDEX_RENAMED
+                | git2::Status::INDEX_TYPECHANGE,
+        );
+        let is_unstaged = status.intersects(
+            git2::Status::WT_MODIFIED
+                | git2::Status::WT_DELETED
+                | git2::Status::WT_TYPECHANGE
+                | git2::Status::WT_RENAMED,
+        );
+        let is_untracked = status.contains(git2::Status::WT_NEW);
+        let is_conflicted = status.contains(git2::Status::CONFLICTED);
+
+        if is_conflicted {
+            file_status = "conflicted".to_string();
+        } else if is_staged && is_unstaged {
+            file_status = "staged_modified".to_string();
+        } else if is_staged {
+            file_status = "staged".to_string();
+        } else if is_unstaged {
+            file_status = "modified".to_string();
+        } else if is_untracked {
+            file_status = "untracked".to_string();
+        }
+
+        if !file_status.is_empty() {
+            files.push(GitFileStatus {
+                path,
+                status: file_status,
+            });
+        }
+
+        if is_untracked {
             untracked += 1;
         } else {
-            if status.intersects(
-                git2::Status::INDEX_NEW
-                    | git2::Status::INDEX_MODIFIED
-                    | git2::Status::INDEX_DELETED
-                    | git2::Status::INDEX_RENAMED
-                    | git2::Status::INDEX_TYPECHANGE,
-            ) {
+            if is_staged {
                 staged += 1;
             }
-            if status.intersects(
-                git2::Status::WT_MODIFIED
-                    | git2::Status::WT_DELETED
-                    | git2::Status::WT_TYPECHANGE
-                    | git2::Status::WT_RENAMED,
-            ) {
+            if is_unstaged {
                 unstaged += 1;
             }
         }
@@ -899,7 +936,24 @@ pub async fn git_repo_status(dest: String) -> Result<RepoStatus, String> {
         behind,
         branches,
         tracking_branch,
+        files,
     })
+}
+
+/// Get diff of a file or repository.
+///
+/// # Parameters
+/// - `dest`: Repository path
+/// - `path`: Optional file path
+/// - `staged`: Whether to show staged changes
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_diff(
+    dest: String,
+    path: Option<String>,
+    staged: Option<bool>,
+) -> Result<String, String> {
+    crate::core::git::default_impl::diff::git_diff(&dest, path, staged.unwrap_or(false))
+        .map_err(|e| e.to_string())
 }
 
 /// Delete a local branch.
@@ -1431,6 +1485,73 @@ pub async fn git_worktree_remove(
     }
 
     Ok(())
+}
+
+/// Get content of a file at a specific revision (default: HEAD).
+///
+/// # Parameters
+/// - `dest`: Repository path
+/// - `path`: File path relative to repository root
+/// - `revision`: Optional revision (default: "HEAD")
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_get_file_content(
+    dest: String,
+    path: String,
+    revision: Option<String>,
+) -> Result<String, String> {
+    use git2::Repository;
+    use std::path::Path;
+
+    let repo_path = Path::new(&dest);
+    if !repo_path.exists() || !repo_path.join(".git").exists() {
+        return Err("Not a git repository".to_string());
+    }
+
+    let repo =
+        Repository::open(repo_path).map_err(|e| format!("Failed to open repository: {}", e))?;
+
+    let rev_str = revision.as_deref().unwrap_or("HEAD");
+
+    // Special case: Read from Worktree (Filesystem)
+    if rev_str == "WORKTREE" {
+        let file_path = repo_path.join(&path);
+        return std::fs::read_to_string(&file_path)
+            .map_err(|e| format!("Failed to read local file '{}': {}", file_path.display(), e));
+    }
+
+    // Resolve the object (commit, tag, etc.)
+    let object = repo
+        .revparse_single(rev_str)
+        .map_err(|e| format!("Failed to parse revision '{}': {}", rev_str, e))?;
+
+    // If it's a commit, peel to tree
+    let tree = object
+        .peel_to_tree()
+        .map_err(|e| format!("Failed to peel to tree: {}", e))?;
+
+    // Get the entry
+    let entry = tree
+        .get_path(Path::new(&path))
+        .map_err(|_| format!("File '{}' not found in revision '{}'", path, rev_str))?;
+
+    // Get blob
+    let object = entry
+        .to_object(&repo)
+        .map_err(|e| format!("Failed to get object: {}", e))?;
+
+    let blob = object
+        .as_blob()
+        .ok_or_else(|| format!("Path '{}' is not a blob", path))?;
+
+    // Convert to string (check for binary?)
+    if blob.is_binary() {
+        return Err("File is binary".to_string());
+    }
+
+    let content = std::str::from_utf8(blob.content())
+        .map_err(|e| format!("File is not valid UTF-8: {}", e))?;
+
+    Ok(content.to_string())
 }
 
 #[cfg(test)]

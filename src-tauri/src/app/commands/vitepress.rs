@@ -1105,11 +1105,59 @@ const PREVIEW_DIR_NAME: &str = "_fireworks_preview";
 static EXCLUDE_LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
 
 /// 确保 Git 忽略预览目录（使用 .git/info/exclude，不修改 .gitignore）
+/// 支持普通仓库和 worktree（worktree 的 .git 是一个文件，指向真实 .git 目录）
 async fn ensure_git_exclude(project_root: &Path) -> Result<(), String> {
     // 获取全局锁，确保同一时间只有一个任务在修改 exclude 文件
     let _guard = EXCLUDE_LOCK.lock().await;
 
-    let exclude_path = project_root.join(".git/info/exclude");
+    let git_path = project_root.join(".git");
+
+    // 解析真实的 git 目录（处理 worktree 情况）
+    let git_dir = if git_path.is_file() {
+        // Worktree: .git 是一个文件，内容类似 "gitdir: /path/to/.git/worktrees/branch-name"
+        let content = fs::read_to_string(&git_path)
+            .await
+            .map_err(|e| format!("Failed to read .git file: {}", e))?;
+
+        // 解析 gitdir 行
+        let gitdir_line = content
+            .lines()
+            .find(|line| line.starts_with("gitdir:"))
+            .ok_or_else(|| "Invalid .git file: no gitdir line found".to_string())?;
+
+        let gitdir_value = gitdir_line
+            .strip_prefix("gitdir:")
+            .map(|s| s.trim())
+            .ok_or_else(|| "Invalid gitdir format".to_string())?;
+
+        // gitdir 指向 worktree 自己的 git 目录 (如 .git/worktrees/branch-name)
+        // 我们需要找到主仓库的 .git 目录来写入 info/exclude
+        // 方法：从 worktree git 目录往上找到 .git/worktrees 的父目录
+        let worktree_git_dir = std::path::Path::new(gitdir_value);
+
+        // 尝试获取主仓库的 .git 目录
+        // worktree_git_dir 通常是 /main-repo/.git/worktrees/<name>
+        // 我们需要向上三级：worktrees -> .git
+        if let Some(parent) = worktree_git_dir.parent() {
+            // parent = .git/worktrees
+            if let Some(main_git) = parent.parent() {
+                // main_git = .git
+                main_git.to_path_buf()
+            } else {
+                // 无法解析，回退到 worktree 自己的 git 目录
+                worktree_git_dir.to_path_buf()
+            }
+        } else {
+            worktree_git_dir.to_path_buf()
+        }
+    } else if git_path.is_dir() {
+        // 普通仓库
+        git_path.clone()
+    } else {
+        return Err("Not a git repository: .git not found".to_string());
+    };
+
+    let exclude_path = git_dir.join("info/exclude");
 
     if !exclude_path.exists() {
         // .git/info 目录可能不存在

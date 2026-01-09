@@ -15,6 +15,8 @@ import {
   startDevServer,
   stopDevServer,
 } from "../api/vitepress";
+import { useWorkspaceStore } from "../stores/workspace";
+import { useGitStore } from "../stores/git";
 
 import BaseIcon from "../components/BaseIcon.vue";
 import DocumentTree from "../components/document/DocumentTree.vue";
@@ -24,11 +26,36 @@ import FrontmatterPanel from "../components/editor/FrontmatterPanel.vue";
 import ContextMenu from "../components/ContextMenu.vue";
 import DropdownMenu from "../components/DropdownMenu.vue";
 import MenuItem from "../components/MenuItem.vue";
+import GitStatusIndicator from "../components/git/GitStatusIndicator.vue";
+import CollaborationControlPanel from "../components/git/CollaborationControlPanel.vue";
 
 const route = useRoute();
 const router = useRouter();
 const toastStore = useToastStore();
 const docStore = useDocumentStore();
+const workspaceStore = useWorkspaceStore();
+const gitStore = useGitStore();
+
+// Sync Worktree Path to Workspace Store for Git (E3.1)
+watch(
+  () => docStore.worktreePath,
+  async (newPath) => {
+    if (newPath) {
+      // Create a temporary workspace context for Git operations
+      workspaceStore.applyWorkspace({
+        name: "Document Workspace",
+        rootPath: newPath,
+        repositories: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        metadata: {},
+      });
+      // Trigger initial git status refresh
+      await gitStore.refresh();
+    }
+  },
+  { immediate: true }
+);
 
 // ============================================================================
 // Store mapping
@@ -704,13 +731,6 @@ async function handleDeleteConfirm() {
         </button>
 
         <h2 class="font-bold text-xl truncate max-w-md m-0!">文档编辑</h2>
-        <span
-          class="badge badge-neutral badge-sm badge-outline flex-shrink-0 gap-1 font-mono opacity-80"
-          title="当前工作区"
-        >
-          <BaseIcon icon="lucide--git-branch" size="xs" />
-          {{ worktreeLabel }}
-        </span>
 
         <!-- Preview Controls -->
         <template v-if="!needsInstall">
@@ -766,6 +786,7 @@ async function handleDeleteConfirm() {
             启动预览
           </button>
         </template>
+        <GitStatusIndicator />
       </div>
     </div>
 
@@ -1210,5 +1231,7 @@ async function handleDeleteConfirm() {
       <p>确定要删除 {{ deleteTargetName }} 吗？</p>
       <p class="text-sm text-base-content/70 mt-2">此操作无法撤销。</p>
     </ConfirmModal>
+
+    <CollaborationControlPanel />
   </main>
 </template>

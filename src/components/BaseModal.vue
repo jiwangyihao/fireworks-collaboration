@@ -82,7 +82,7 @@ function handleBackdropClick() {
     <div class="modal-box p-4">
       <h3 v-if="title" class="font-bold text-lg mt-0 mb-0">{{ title }}</h3>
 
-      <div class="py-4 text-base-content/80 text-sm">
+      <div class="text-base-content/80 text-sm">
         <slot></slot>
       </div>
 

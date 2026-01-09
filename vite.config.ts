@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import veauryVitePlugins from "veaury/vite/index.js";
+import monacoEditorPlugin from "vite-plugin-monaco-editor";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -15,6 +16,7 @@ export default defineConfig(() => {
         type: "vue",
       }),
       tailwindcss(),
+      monacoEditorPlugin({}),
     ],
 
     // 路径别名
