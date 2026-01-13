@@ -68,13 +68,13 @@ src/components/git/
 └── ConflictResolver.vue          # 冲突解决视图
 ```
 
-#### C. AI 服务架构 (E3.5)
+#### C. AI 服务架构 (E3.3 Completed)
 
 - **AI Utility** (`src/utils/ai.ts`):
   - 纯函数集合，无状态管理。
   - 提供 `generateCommitMessage(diff)`。
 
-#### D. GitHub 集成 (E3.6 [New])
+#### D. GitHub 集成 (E3.5 Refined)
 
 - 利用现有 `src/utils/github-api.ts`。
 - 新增 `PRService`:
@@ -143,54 +143,61 @@ src/components/git/
   - 单例服务，Env 配置。
   - 集成到 ControlPanel 的 Commit Tab。
 
-### E3.4 冲突解决系统（约 4 天）
+### E3.4 协作面板重构与模块化（约 2 天）
 
-**目标**：可视化解决合并冲突，替代命令行。
-
-**任务清单**：
-
-- [ ] **后端：冲突检测增强**
-  - 完善 `git_status` 返回的冲突详情。
-- [ ] **前端：冲突检测逻辑**
-  - 当 Pull/Merge 产生冲突时，进入 "冲突解决模式"。
-  - 禁用常规提交，锁定界面直至冲突解决。
-- [ ] **前端：ConflictResolver 组件**
-  - 冲突文件列表。
-  - 三路对比视图（Current, Incoming, Result）或简化版（Ours vs Theirs）。
-  - 操作按钮：`Accept Current`, `Accept Incoming`, `Keep Both`。
-  - 手动编辑：允许在编辑器中直接修补冲突标记（`<<<<<<<`）。
-- [ ] **流程串联**
-  - 解决所有冲突 -> 自动 Stage -> 提示提交 Merge Commit。
-
-**交付物**：
-
-- 完整的冲突解决工作流界面。
-
-### E3.5 工程化完善 (QA & Perf)（约 3 天）
-
-**目标**：建立长期维护的质量与性能基准。
+**目标**：解决 `CollaborationControlPanel` 代码臃肿问题，为复杂的 PR 功能铺路，建立可维护的组件架构。
 
 **任务清单**：
 
-- [ ] **测试：Playwright 集成**
-  - 安装 Playwright 及浏览器驱动。
-  - 配置 CI/CD 流程（或本地测试脚本）。
-- [ ] **测试：关键路径用例编写**
-  - E2E 01: 打开应用 -> 加载文档 -> 编辑 -> 保存。
-  - E2E 02: 提交工作流（修改 -> Stage -> Commit）。
-  - E2E 03: 冲突模拟（两个视窗/进程模拟，可选）。
-- [ ] **性能：虚拟滚动 (Virtual Scroll)**
-  - 为 `DocumentTree` 文档树引入虚拟滚动，解决 >1000 文件时的渲染卡顿。
-  - 优化 `DocumentView` 的重渲染机制。
-- [ ] **性能：大文件加载优化**
-  - 优化编辑器初始化性能，减少序列化开销。
+- [ ] **组件拆分**
+  - `GitChangesTab.vue`: 暂存区、工作区文件列表、提交表单。
+  - `GitHistoryTab.vue`: 提交历史列表、查看历史 Diff。
+  - `GitPrTab.vue`: PR 创建与管理核心视图。
+  - `GitDiffPanel.vue`: 独立的 Diff 查看器容器。
+- [ ] **逻辑提取 (Composables)**
+  - `useGitChanges`: 管理 status, stage, discard, ignore 逻辑。
+  - `useCommitForm`: 管理 type, scope, subject, body 及 AI 生成逻辑。
+  - `usePrContext`: 管理当前分支的 PR 状态、关联关系及 GitHub API 交互。
+- [ ] **UI 规范化**
+  - 统一 Sidebar/Content 布局模式。
+  - 统一 Toolbar 操作栏样式。
 
-**交付物**：
+### E3.5 全功能 PR 协作模式（约 4 天）
 
-- Playwright 测试报告。
-- 大文件/多文件场景下的性能测试数据对比。
+**目标**：为 GitHub 小白打造的一站式 PR 管理界面，聚焦单 PR 生命周期。
 
----
+**核心原则**：
+
+1. **单 PR 聚焦**：只关注当前分支绑定的 PR。
+2. **严格单次合并 (One-Shot Branch)**：
+   - 规则：若检测到当前分支名已关联过 Merged PR（即使分支被重建），强制锁定，提示用户新建分支。
+   - 理由：防止相同分支名导致的 PR 状态混淆，强制培养 "Feature Branch" 的最佳实践。
+3. **全功能闭环**：无需离开 IDE 即可完成 Review 交互与合并。
+
+**任务清单**：
+
+- [ ] **后端/服务：GitHub 增强 (`src/utils/github-api.ts`)**
+  - **关联查询**：实现 `findPullRequest(branch)`，获取当前分支关联的所有 PR (Open/Merged/Closed)。
+  - **高级交互**：新增 `listReviewComments` (代码行级评论), `createReviewComment`, `resolveThread`。
+  - **状态映射**：将 GitHub 复杂的 Review 状态 (Dismissed, Changes Requested) 映射为简单的 UI 状态。
+- [ ] **前端：归档与锁定机制**
+  - **ProjectView 集成**: 在创建分支时预检 PR 状态，拦截已归档分支名。
+  - 在 `GitPrTab` 初始化时检查：
+    - 若存在 `state: 'merged'` 的 PR -> 显示 "已与上游合并 (Archived)" 状态页，提供 "Delete Branch & Switch to Main" 按钮。
+    - 应对同名分支重建坑：通过 KV Store 记录本地分支的创建时间/Head与远程 PR 的关联，双重验证。
+- [ ] **前端：Complete PR Detail View**
+  - **Header**: Title, Number, Author, Status Badge, Linked Issue。
+  - **Timeline 2.0 (Rich Interaction)**:
+    - 渲染 Markdown 评论。
+    - **Code Reference**: 识别评论中的代码引用，提供悬浮/点击跳转到 Diff。
+    - **Suggested Changes**: 渲染 ````suggestion` 块，并提供 "Apply Suggestion" 按钮（通过 Apply Patch 实现）。
+  - **Review Dashboard**:
+    - 清晰展示 Request Changes 的具体意见。
+    - 你的 Review 状态 (Pending/Submitted)。
+  - **CI/CD Checks**: 实时展示 GitHub Actions 运行状态 (Pending/Success/Failure)。
+- [ ] **前端：Action Bar**
+  - **Merge**: 支持 Merge/Squash/Rebase (根据 Repo 设置)。
+  - **View Files**: 跳转到 Diff 视图查看所有变更。
 
 ## 3. 详细子模块设计
 
@@ -214,214 +221,171 @@ src/components/git/
 - **逻辑编排**:
   - 在 `CollaborationControlPanel` 中专注于 "Commit -> Push -> Create PR" 流程。
 
-### 3.3 Collaboration Control Panel (`src/components/git/CollaborationControlPanel.vue`)
+### 3.3 协作面板组件重构 (E3.4)
 
-- **架构**: 全局 Modal，状态由 `useGitStore` 驱动。
-- **Diff 集成**:
-  - 动态加载 `@codemirror/merge` (需新增依赖)。
-  - **View Mode**: 提供 `Unified` (单栏) 和 `Split` (双栏) 切换。
-  - **Syntax**: 复用主编辑器的 `lang-markdown` 等高亮配置。
+> 解决 `CollaborationControlPanel.vue` (1500+ loc) 的代码臃肿问题。
 
-### 3.4 **AI 工具函数** (`src/utils/ai.ts`)
+#### A. 目录结构调整
 
-> **配置管理策略**:
->
-> - **环境控制**: 不开放给最终用户配置。
-> - **开发环境**: 读取 `import.meta.env` (`VITE_AI_API_KEY`, `VITE_AI_ENDPOINT`, `VITE_AI_MODEL`)。
-> - **生产环境**: 预留云端下发机制 (Cloud Config)，当前视为硬编码或构建时注入。
-
-```typescript
-// 纯函数，不耦合 Store
-export async function generateCommitMessage(
-  diff: string,
-  config: { endpoint: string; model: string; apiKey: string }
-): Promise<string> {
-  const prompt = `...`; // (同上)
-
-  // 示例: 适配 OpenAI 格式接口
-  const response = await fetch(config.endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.2,
-    }),
-  });
-  // ... Error handling & parsing
-}
+```
+src/components/git/
+├── panel/
+│   ├── GitPanel.vue              # [New] 面板容器 (Modal Wrapper)
+│   ├── GitChangesTab.vue         # [New] Tab 1: 变更管理
+│   ├── GitHistoryTab.vue         # [New] Tab 2: 提交历史
+│   └── GitPrTab.vue              # [New] Tab 3: PR 管理
+├── diff/
+│   ├── DiffViewer.vue            # [Refactor] 核心 Diff 视图
+│   └── DiffOverlay.vue           # [New] 处理 Hunk 操作的覆盖层
+└── pr/
+    ├── PrTimeline.vue            # [New] 时间线与评论
+    ├── PrReviewDashboard.vue     # [New] Review 状态概览
+    └── PrChecksWidget.vue        # [New] CI/CD 状态
 ```
 
-### 3.5 前端组件架构细化
+#### B. Composables 拆分
 
-> **UI 规范**: 全面复用 `src/components` 下的基础组件及 DaisyUI 样式类。所有新组件必需遵循以下映射表：
->
-> - **Containers**: `BaseCard` (for widgets/sections), `BaseModal` (for dialogs)
-> - **Navigation**: `tabs tabs-lifted`, `BaseMenu` (for lists/trees)
-> - **Icons**: `BaseIcon` (Iconify support)
-> - **Actions**: `btn`, `join join-item`
-> - **Feedback**: `alert`, `BaseBadge`, `steps`, `loading loading-spinner`
+- **`useGitChanges()`**:
+  - State: `files`, `stagedFiles`, `diffContent`.
+  - Actions: `stage`, `unstage`, `discard`, `refreshStatus`.
+- **`useCommitForm()`**:
+  - State: `message`, `type`, `scope`, `isAiGenerating`.
+  - Actions: `commit`, `generateAiMessage`.
+- **`usePrContext(branch)`**:
+  - State: `currentPr`, `reviews`, `comments`, `checks`.
+  - Actions: `fetchPrDetails`, `submitReview`, `mergePr`.
+- **`useBranchLock()`**:
+  - Purpose: 实现 "One-Shot Branch" 逻辑。
+  - Logic: 检查 KV Store 与 Remote 状态，决定是否锁定 PR 创建。
 
-#### GitStatusIndicator (`src/components/git/GitStatusIndicator.vue`)
+### 3.4 全功能 PR 协作模式 (E3.5)
 
-- **Visual**: 组合式徽章。
-- **Template**:
-  ```html
-  <div class="join items-center cursor-pointer" @click="start">
-    <!-- Branch Name -->
-    <div class="join-item badge badge-ghost gap-2 h-8">
-      <BaseIcon icon="lucide:git-branch" size="xs" />
-      {{ currentBranch }}
-    </div>
-    <!-- Status Counter (Combined) -->
-    <div v-if="hasChanges" class="join-item badge badge-neutral h-8 gap-2">
-      <span v-if="summary.modified" class="text-warning"
-        >+{{ summary.modified }}</span
-      >
-      <span v-if="summary.staged" class="text-success"
-        >✓{{ summary.staged }}</span
-      >
-    </div>
-  </div>
-  ```
+#### A. 核心业务流程：One-Shot Branch 锁定
 
+1. **入口拦截 (Fail Fast)**:
+   - 在 `ProjectView` 创建新分支 Worktree 时，实时检测输入的分支名。
+   - 若 `findPullRequest(branchName, 'merged')` 存在记录 -> 标红提示 "该分支名已被归档，请使用新名称"。
+2. **初始化检查 (兜底)**:
+   - 获取当前分支 `currentBranch`。
+   - 调用 `github.findPullRequest(currentBranch, state='all')`。
+   - 调用 `kv.get('branch_pr_map')` (本地缓存)。
+3. **状态判定**:
+   - **Case 1: 已有 Merged PR**:
+     - UI 显示归档视图："分支任务已完成"。
+     - 禁用 Create/Edit。
+     - 提示 "Delete Branch"。
+     - **分辨重建分支**: 若 GitHub 返回 Merged PR，但 KV Store 中该分支的 `created_at` 晚于 PR 的 `merged_at`，说明是**同名重建**。
+     - **处理策略**: 依然执行锁定。原则：**分支名即身份**。一旦该名字均关联过 Merged PR，该名字即被视为"已消费"。
+   - **Case 2: 无 PR**:
+     - 显示 Create PR 表单。
+   - **Case 3: Open PR**:
+     - 显示 PR 详情视图。
+
+#### B. GitHub API 增强设计
+
+需在 `src/utils/github-api.ts` 补充：
+
+````typescript
+// 获取 Review 级评论 (Diff Comments)
+async function listReviewComments(
+  owner,
+  repo,
+  pullNumber
+): Promise<ReviewComment[]>;
+
+// 获取 Checks (GitHub Actions)
+async function listCheckRuns(owner, repo, ref): Promise<CheckRun[]>;
+
+// 提交 Review
+async function submitReview(
+  owner,
+  repo,
+  pullNumber,
+  event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
+  body?
+): Promise<any>;
+
+// 应用 Suggestion (高级)
+// 1. 获取 comment 所在的 diff hunk
+// 2. 解析 ```suggestion 块
+// 3. 本地应用 patch
+// 4. commit & push
+async function applySuggestion(file, suggestionContent): Promise<void>;
 ````
 
-#### CollaborationControlPanel (`src/components/git/CollaborationControlPanel.vue`)
+#### C. Timeline 交互设计
 
-- **Container**: `BaseModal` (size="lg", class="w-11/12 max-w-5xl").
-- **Layout**:
-  - **Tabs**: `<div role="tablist" class="tabs tabs-lifted">`.
-  - **Content Area**: `bg-base-100 border-base-300 rounded-box p-6`.
-- **Tab 1: Changes (Diff & Commit)**
-  - **Grid**: `grid grid-cols-12 gap-4 h-[600px]`.
-  - **Left (File Tree) - col-span-3**:
-    - `BaseMenu` (class="bg-base-200 w-full rounded-box").
-    - Item: `<label class="label cursor-pointer"><span class="label-text">file.txt</span><input type="checkbox" class="checkbox checkbox-sm" /></label>`.
-  - **Right (Diff & Input) - col-span-9**:
-    - **Toolbar**: `<div class="join mb-2"><button class="join-item btn btn-sm">Split</button>...</div>`.
-    - **Commit Box**: `BaseCard` (padding="sm") wrapping `<textarea class="textarea textarea-bordered w-full" placeholder="Type(scope): Subject"></textarea>` and `<button class="btn btn-primary w-full">Commit</button>`.
+- **Markdown 渲染**: 使用 `markdown-it` 渲染评论内容。
+- **Diff 引用跳转**:
+  - 评论数据中包含 `path`, `line`, `side`.
+  - 点击文件名/行号 -> 打开 `DiffViewer` -> 滚动到对应行 -> 高亮。
+- **实时性**:
+  - 简单的 30s 轮询机制刷新 Timeline 和 Status。
 
-#### DiffViewer (`src/components/git/DiffViewer.vue`)
+#### D. PR Tab 布局重构 (Layout Redesign)
 
-- **Container**: `BaseCard` (variant="default", class="border border-base-300 overflow-hidden").
-- **CodeMirror Integration**:
-  - Ensure `.cm-editor` inherits `bg-base-100` and `text-base-content`.
-  - Custom theme matching DaisyUI colors.
+> 解决原布局将 PR 表单挤压在侧边栏的不合理设计。采用 **Meta-Sidebar + Main-Content** 模式。
 
-#### PrStatusWidget (`src/components/git/PrStatusWidget.vue`)
+- **Side Panel (col-span-3)**: 聚焦 **"元数据与状态"**
+  - **顶部**: `SyncStatusWidget` (保留，提供 Push/Pull 入口)。
+  - **中部 (Context)**:
+    - **Create Mode**: 显示 "PR 准备清单" (Branch Check, Push Check) 或简要的 Guidelines。
+    - **Detail Mode**: **Reviewers 列表** (状态图标), **Checks 概览** (CI 状态), Labels, Assignees。
+    - **Archived Mode**: 只读的 Merge Commit 信息。
+  - **底部**: `Action Bar` (Merge 按钮 / Create 按钮的辅助入口)。
 
-- **Visual**: `BaseCard` (`variant="default"`).
-- **Timeline**:
-  ```html
-  <ul class="steps steps-vertical w-full">
-    <li class="step step-primary">Created</li>
-    <li class="step">CI Checks (Running)</li>
-    <li class="step">Merged</li>
-  </ul>
-  ```
-- **State Badge**: `<div class="badge badge-lg badge-info gap-2"><span class="loading loading-spinner loading-xs"></span> Open</div>`.
+- **Main Content (col-span-9)**: 聚焦 **"内容生产与消费"**
+  - **Create Mode**:
+    - 全宽表单：Title Input + Markdown Body Editor (支持 Preview)。
+    - 大号 "Create Pull Request" 主按钮。
+  - **Detail Mode**:
+    - **Header**: PR Title (Large), Status Badge, Author Info。
+    - **Tabs**:
+      - **Conversation**: 完整的时间线与评论流 (类似 GitHub)。
+      - **Files Changed**: 本次 PR 的文件变更列表与 Diff 视图。
 
-#### ConflictResolver (`src/components/git/ConflictResolver.vue`)
+### 3.5 AI 工具函数 (E3.3 Completed)
 
-- **Banner**:
-  ```html
-  <div role="alert" class="alert alert-warning mb-4">
-    <BaseIcon icon="lucide:alert-triangle" />
-    <span>Conflict Detected in {{ filename }}</span>
-  </div>
-  ```
-- **Actions Bar**: `<div class="navbar bg-base-200 rounded-box">`.
-  - "Accept Ours": `<button class="btn btn-success btn-sm text-white">Accept Current</button>`.
-  - "Accept Theirs": `<button class="btn btn-info btn-sm text-white">Accept Incoming</button>`.
-  - "Mark Resolved": `<button class="btn btn-outline btn-sm">Mark Resolved</button>`.
+> 已完成，代码位于 `src/utils/ai.ts`。
 
-### 3.6 状态管理模型 (`src/stores/git.ts`)
+### 3.6 状态管理模型更新 (`src/stores/git.ts`)
 
 ```typescript
 interface GitState {
-  // 仓库状态
-  isRepo: boolean;
-  currentBranch: string;
-  branches: BranchInfo[];
+  // ... existing fields
 
-  // 文件状态
-  files: GitFileStatus[]; // { path, status: 'modified'|'staged'|..., conflict?: 'ours'|'theirs' }
-
-  // 同步状态
-  ahead: number;
-  behind: number;
-  trackingBranch: string | null;
-
-  // PR 状态 (Optional)
-  pr: {
-    id: number;
-    url: string;
-    state: 'open' | 'merged' | 'closed';
-    checkStatus: 'pending' | 'success' | 'failure';
+  // E3.5 PR Context
+  activePr: {
+    data: PullRequest;
+    reviews: Review[];
+    checks: CheckRun[];
+    isLocked: boolean; // One-Shot Lock
   } | null;
-
-  // UI 状态
-  isPanelOpen: boolean;
-  activeTab: 'changes' | 'pr';
-  isLoading: boolean;
-}
-
-actions: {
-  async init(); // 检测并初始化
-  async refresh(); // 并行执行 status, branch, fetch
-  async stageFile(path: string);
-  async unstageFile(path: string);
-  async commit(message: string);
-  async generateAiCommitMessage() {
-    // 1. 获取 diff
-    // 2. 获取 Env Config (import.meta.env)
-    // 3. 调用 generateCommitMessage(diff, { endpoint, model, apiKey })
-    // 4. 填充 commitMessage
-  }
-  async push();
-  async pull();
-  async createPR(payload);
 }
 ```
 
-### 3.7 关键交互流程设计
+### 3.7 关键交互流程设计 (Updated)
 
 #### 1. 打开协作面板
 
-1. 用户点击顶栏 `GitStatusIndicator`。
-2. 调用 `useGitStore().openControlPanel()`。
-3. Store 设置 `isPanelOpen = true`。
-4. 触发 `refresh()`：并行调用 `git_status`, `git_fetch` (更新当前分支与 Remote 的 ahead/behind 状态)。
-5. `CollaborationControlPanel` 挂载，显示 Loading 直至状态返回。
+- 挂载 `GitPanel` -> 初始化 `useGitStore` -> 判定 `activeTab`。
 
-#### 2. 提交工作流 (Commit)
+#### 2. PR 创建 (Create PR)
 
-1. 用户在 `ChangesTab` 勾选文件 (更新 `stagedFiles` set)。
-2. 用户输入提交信息 (或点击 AI Generate)。
-3. 用户点击 "提交"。
-4. Store 调用 `commit(message)`：
-   - loading = true
-   - Rust `git_add` (for staged files)
-   - Rust `git_commit`
-   - refresh()
-   - loading = false
-5. 若成功，清空 `commitMessage`，提示 Toast "提交成功"。
+- `GitPrTab` 检查无关联 PR -> 显示 Form。
+- 用户填写 -> Click Create -> `usePrContext.create()`。
+- 成功后 -> 写入 KV Store (`branch_name` -> `pr_id`) -> 切换视图至 Detail Mode。
 
-#### 3. PR 创建工作流
+#### 3. PR 详情与 Review
 
-1. 用户切换到 `PRTab`。
-2. 填写 Title/Body (默认填充 last commit message)。
-3. 点击 "Create Pull Request"。
-4. Store 调用 `createPR(payload)`：
-   - loading = true
-   - Rust `git_push` (推送到 Origin/Fork)
-   - GitHub API `createPullRequest` (Head: fork:branch, Base: upstream:main)
-   - loading = false
-5. 成功后切换 Store `prStatus` 为 'open'，显示 PR 链接和状态追踪视图。
+- 自动轮询 Checks 状态。
+- 用户在 Timeline 看到 "Changes Requested" -> 点击跳转代码 -> 修改 -> Commit -> Push。
+- Push 后自动触发 GitHub重新运行 Checks -> 轮询检测到 Status 变更为 Running。
+
+#### 4. 合并 (Merge)
+
+- 当 `mergeable=true` && `checks=success` && `reviews=approved` -> Merge 按钮点亮。
+- 点击 Merge -> 调用 API -> 成功 -> 切换至 Archived Mode -> 提示删除分支。
 
 ### 3.8 E2E 测试策略 (Playwright)
 
@@ -500,4 +464,3 @@ actions: {
 | **冲突逻辑复杂**       | 高   | 初期仅提供 "Accept Ours/Theirs" 简化策略，文本级合并留给高级用户手动操作。 |
 | **Monaco Diff 体积大** | 中   | 考虑使用轻量级 `diff2html` 或按需异步加载 Monaco。                         |
 | **Git 锁竞争**         | 中   | 后端已实现任务队列，确保 Git 操作串行化。前端需添加 Loading 状态遮罩。     |
-````
