@@ -26,6 +26,7 @@ import EmptyState from "../components/EmptyState.vue";
 import AvatarGroup, { type AvatarItem } from "../components/AvatarGroup.vue";
 import BaseIcon from "../components/BaseIcon.vue";
 import { formatNumber, relativeTime } from "../utils/format";
+import { initTokenTracking, clearTokenUsage } from "../utils/token-tracker";
 
 const router = useRouter();
 const projectStore = useProjectStore();
@@ -153,6 +154,9 @@ async function handleCreateWorktree() {
       fromRemote // 从远端分支创建（如果有）
     );
 
+    // 初始化该 worktree 的 Token 追踪
+    initTokenTracking(worktreePath, branchName);
+
     const message = fromRemote
       ? `工作区 ${branchName} 创建成功（基于 ${fromRemote}）`
       : `工作区 ${branchName} 创建成功`;
@@ -231,6 +235,9 @@ async function confirmDeleteWorktree(force = false) {
         console.warn("删除分支失败（可能分支不存在）:", e);
       }
     }
+
+    // 清理该 worktree 的 Token 追踪数据
+    clearTokenUsage(pathToDelete);
 
     toastStore.success(
       shouldDeleteRemote ? "工作区已删除，远端分支也已删除" : "工作区已删除"

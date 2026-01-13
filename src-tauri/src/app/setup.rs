@@ -176,7 +176,13 @@ pub fn run() {
             crate::app::commands::vitepress::vitepress_create_preview,
             crate::app::commands::vitepress::vitepress_delete_preview,
             crate::app::commands::vitepress::vitepress_cleanup_previews,
-            crate::app::commands::vitepress::vitepress_get_components
+            crate::app::commands::vitepress::vitepress_get_components,
+            // KV 存储命令
+            crate::app::commands::kv::kv_get,
+            crate::app::commands::kv::kv_set,
+            crate::app::commands::kv::kv_delete,
+            crate::app::commands::kv::kv_list_prefix,
+            crate::app::commands::kv::kv_exists
         ]);
 
     // Setup application state and configuration

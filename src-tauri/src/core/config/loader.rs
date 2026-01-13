@@ -39,6 +39,12 @@ pub fn set_global_base_dir<P: AsRef<Path>>(base: P) {
     }
 }
 
+/// 获取已设置的全局配置基目录。
+/// 如果尚未通过 set_global_base_dir 设置，则返回 None。
+pub fn get_global_base_dir() -> Option<PathBuf> {
+    global_base_dir()
+}
+
 fn config_path() -> PathBuf {
     // 优先使用应用在启动时注入的基目录；若尚未注入，则回退到系统应用配置目录
     // Windows: %APPDATA%\<identifier>

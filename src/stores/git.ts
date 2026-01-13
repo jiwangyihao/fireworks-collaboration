@@ -1,6 +1,10 @@
 import { defineStore } from "pinia";
 import { invoke } from "@tauri-apps/api/core";
-import { generateCommitMessage } from "../utils/ai";
+import {
+  generateCommitMessage,
+  type StructuredCommitMessage,
+} from "../utils/ai";
+
 import { useWorkspaceStore } from "./workspace";
 import {
   createPullRequest,
@@ -69,6 +73,7 @@ export const useGitStore = defineStore("git", {
     loading: false,
     error: null as string | null,
     aiGenerating: false,
+    aiGeneratingStatus: "" as string, // 详细的生成状态，如"收集 Diff"、"计算 Token"等
     // E3.2: PR & Sync State
     prStatus: null as PrInfo | null,
     syncStatus: { ahead: 0, behind: 0 },
@@ -386,12 +391,56 @@ export const useGitStore = defineStore("git", {
       }
     },
 
-    async generateAiCommitMessage() {
+    async generateAiCommitMessage(): Promise<
+      StructuredCommitMessage | undefined
+    > {
       const wsStore = useWorkspaceStore();
       const root = wsStore.activeRoot;
       if (!root) return;
 
       this.aiGenerating = true;
+      this.aiGeneratingStatus = "收集 Diff...";
+
+      // Trailing debounce: always show the latest status, but throttle updates
+      // Exception: streaming token counts bypass debounce for real-time updates
+      let pendingStatus: string | null = null;
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+      const DEBOUNCE_MS = 300;
+
+      const updateStatus = (status: string) => {
+        pendingStatus = status; // Always record the latest status
+
+        // Streaming mode: bypass debounce for real-time token count updates
+        const isStreamingUpdate =
+          status.includes("输出中:") ||
+          status.includes("思考中:") ||
+          status.includes("思考:") ||
+          status.includes("tokens");
+
+        if (isStreamingUpdate) {
+          // Immediately update for streaming, clear any pending timer
+          if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+          }
+          this.aiGeneratingStatus = status;
+          return;
+        }
+
+        if (!debounceTimer) {
+          // No timer running, update immediately and start timer
+          this.aiGeneratingStatus = status;
+          debounceTimer = setTimeout(() => {
+            // Timer expired, update to latest pending status if different
+            if (pendingStatus && pendingStatus !== this.aiGeneratingStatus) {
+              this.aiGeneratingStatus = pendingStatus;
+            }
+            debounceTimer = null;
+          }, DEBOUNCE_MS);
+        }
+        // If timer is running, pendingStatus is recorded and will be applied when timer expires
+      };
+
       try {
         const diff = await invoke<string>("git_diff", {
           dest: root,
@@ -401,20 +450,21 @@ export const useGitStore = defineStore("git", {
           throw new Error("No staged changes to generate commit message for.");
         }
 
-        const endpoint = import.meta.env.VITE_AI_ENDPOINT;
-        const model = import.meta.env.VITE_AI_MODEL;
-        const apiKey = import.meta.env.VITE_AI_API_KEY;
+        updateStatus("解析 Diff 结构...");
 
-        if (!endpoint || !model || !apiKey) {
-          throw new Error("AI Configuration missing in environment variables");
-        }
-
-        return await generateCommitMessage(diff, { endpoint, model, apiKey });
+        // Pass worktree path, branch, and onProgress callback for token tracking
+        return await generateCommitMessage(
+          diff,
+          root,
+          this.currentBranch || "unknown",
+          updateStatus
+        );
       } catch (e: any) {
         this.error = String(e);
         throw e;
       } finally {
         this.aiGenerating = false;
+        this.aiGeneratingStatus = "";
       }
     },
 

@@ -1,60 +1,702 @@
-export interface AIConfig {
-  endpoint: string;
-  model: string;
-  apiKey: string;
+import OpenAI from "openai";
+import { recordTokenUsage } from "./token-tracker";
+import {
+  countTokensSmart,
+  estimateTokens,
+  getTokenizer,
+  isTokenizerLoaded,
+} from "./tokenizer";
+import { smartProcessDiff } from "./smart-diff";
+import type {
+  StructuredDiff,
+  FileDiff,
+  StructuredCommitMessage,
+} from "./git-types";
+
+// Re-export types
+export type {
+  StructuredDiff,
+  FileDiff,
+  StructuredCommitMessage,
+} from "./git-types";
+
+// ============================================================================
+// Model Configuration Types
+// ============================================================================
+
+export type ModelCapability = "text" | "multimodal";
+
+export interface ModelConfig {
+  id: string;
+  name: string;
+  capability: ModelCapability;
+  contextWindow: number; // Max tokens the model can handle
 }
+
+export interface AIServiceConfig {
+  baseUrl: string;
+  apiKey: string;
+  models: {
+    text: ModelConfig;
+    multimodal?: ModelConfig;
+  };
+}
+
+// ============================================================================
+// Default Model Configurations
+// ============================================================================
+
+const DEFAULT_TEXT_MODEL: ModelConfig = {
+  id: "deepseek-ai/DeepSeek-V3",
+  name: "DeepSeek V3",
+  capability: "text",
+  contextWindow: 160000,
+};
+
+// 预留多模态模型配置
+const DEFAULT_MULTIMODAL_MODEL: ModelConfig = {
+  id: "Pro/Qwen/Qwen2.5-VL-7B-Instruct", // Placeholder
+  name: "Qwen2.5 VL",
+  capability: "multimodal",
+  contextWindow: 32000,
+};
+
+// ============================================================================
+// AI Service Class
+// ============================================================================
+
+class AIService {
+  private client: OpenAI | null = null;
+  private config: AIServiceConfig | null = null;
+
+  /**
+   * Initialize the AI service with configuration from environment.
+   */
+  initialize(): AIServiceConfig {
+    if (this.config) return this.config;
+
+    const baseUrl = import.meta.env.VITE_AI_ENDPOINT;
+    const apiKey = import.meta.env.VITE_AI_API_KEY;
+
+    if (!baseUrl || !apiKey) {
+      throw new Error(
+        "AI configuration missing. Please set VITE_AI_ENDPOINT and VITE_AI_API_KEY in your .env file."
+      );
+    }
+
+    // Read model configs from env or use defaults
+    const textModelId = import.meta.env.VITE_AI_MODEL || DEFAULT_TEXT_MODEL.id;
+    const textContextWindow = parseInt(
+      import.meta.env.VITE_AI_MAX_CONTEXT ||
+        String(DEFAULT_TEXT_MODEL.contextWindow),
+      10
+    );
+
+    const multimodalModelId = import.meta.env.VITE_AI_MULTIMODAL_MODEL;
+    const multimodalContextWindow = parseInt(
+      import.meta.env.VITE_AI_MULTIMODAL_MAX_CONTEXT ||
+        String(DEFAULT_MULTIMODAL_MODEL.contextWindow),
+      10
+    );
+
+    this.config = {
+      baseUrl,
+      apiKey,
+      models: {
+        text: {
+          id: textModelId,
+          name: textModelId.split("/").pop() || textModelId,
+          capability: "text",
+          contextWindow: textContextWindow,
+        },
+        multimodal: multimodalModelId
+          ? {
+              id: multimodalModelId,
+              name: multimodalModelId.split("/").pop() || multimodalModelId,
+              capability: "multimodal",
+              contextWindow: multimodalContextWindow,
+            }
+          : undefined,
+      },
+    };
+
+    this.client = new OpenAI({
+      baseURL: baseUrl,
+      apiKey,
+      dangerouslyAllowBrowser: true,
+    });
+
+    return this.config;
+  }
+
+  /**
+   * Get the OpenAI client instance.
+   */
+  getClient(): OpenAI {
+    if (!this.client) {
+      this.initialize();
+    }
+    return this.client!;
+  }
+
+  /**
+   * Get model configuration by capability.
+   */
+  getModel(capability: ModelCapability = "text"): ModelConfig {
+    const config = this.initialize();
+    const model = config.models[capability];
+    if (!model) {
+      throw new Error(`No ${capability} model configured`);
+    }
+    return model;
+  }
+
+  /**
+   * Get the current service configuration.
+   */
+  getConfig(): AIServiceConfig {
+    return this.initialize();
+  }
+
+  /**
+   * Reset the service (for testing or config changes).
+   */
+  reset(): void {
+    this.client = null;
+    this.config = null;
+  }
+}
+
+// Singleton instance
+export const aiService = new AIService();
+
+// ============================================================================
+// Structured Diff Processing
+// ============================================================================
+
+// Types moved to ./git-types.ts
+
+/**
+ * Decode octal escape sequences in Git paths (e.g., \344\272\244 -> 交)
+ * Git uses octal escapes for UTF-8 encoded non-ASCII characters.
+ */
+function decodeOctalEscapes(str: string): string {
+  // First, collect all bytes (both escaped and normal ASCII)
+  const bytes: number[] = [];
+  let i = 0;
+
+  while (i < str.length) {
+    if (
+      str[i] === "\\" &&
+      i + 3 < str.length &&
+      /[0-7]{3}/.test(str.slice(i + 1, i + 4))
+    ) {
+      // Octal escape sequence
+      const octal = str.slice(i + 1, i + 4);
+      bytes.push(parseInt(octal, 8));
+      i += 4;
+    } else if (str[i] === "\\" && str[i + 1] === "\\") {
+      // Escaped backslash
+      bytes.push(92); // ASCII code for '\'
+      i += 2;
+    } else {
+      // Normal ASCII character
+      bytes.push(str.charCodeAt(i));
+      i++;
+    }
+  }
+
+  // Decode UTF-8 bytes to string
+  return new TextDecoder("utf-8").decode(new Uint8Array(bytes));
+}
+
+/**
+ * Parse a raw git diff string into structured format.
+ */
+export function parseDiff(rawDiff: string): StructuredDiff {
+  const files: FileDiff[] = [];
+  let totalAdditions = 0;
+  let totalDeletions = 0;
+
+  // Split by file headers
+  const fileDiffs = rawDiff.split(/^diff --git /m).filter(Boolean);
+
+  for (const fileDiff of fileDiffs) {
+    const lines = fileDiff.split("\n");
+    if (lines.length === 0) continue;
+
+    // Parse file paths from first line: a/path b/path
+    // Handle both normal paths and quoted paths with octal escapes (for non-ASCII chars)
+    // Examples:
+    //   a/test.md b/test.md
+    //   "a/\344\272\244.../index.md" "b/\344\272\244.../index.md"
+    let oldPath: string | null = null;
+    let newPath: string | null = null;
+
+    // Try quoted format first (for paths with special chars)
+    const quotedMatch = lines[0].match(/"a\/(.+?)"\s+"b\/(.+?)"/);
+    if (quotedMatch) {
+      oldPath = decodeOctalEscapes(quotedMatch[1]);
+      newPath = decodeOctalEscapes(quotedMatch[2]);
+    } else {
+      // Try normal format
+      const normalMatch = lines[0].match(/a\/(.+?)\s+b\/(.+)/);
+      if (normalMatch) {
+        oldPath = normalMatch[1];
+        newPath = normalMatch[2];
+      }
+    }
+
+    if (!oldPath || !newPath) continue;
+
+    // Determine status
+    let status: FileDiff["status"] = "modified";
+    if (fileDiff.includes("new file mode")) {
+      status = "added";
+    } else if (fileDiff.includes("deleted file mode")) {
+      status = "deleted";
+    } else if (oldPath !== newPath) {
+      status = "renamed";
+    }
+
+    // Count additions and deletions
+    let additions = 0;
+    let deletions = 0;
+    const hunks: string[] = [];
+    let currentHunk = "";
+
+    for (const line of lines) {
+      if (line.startsWith("@@")) {
+        if (currentHunk) hunks.push(currentHunk.trim());
+        currentHunk = line + "\n";
+      } else if (line.startsWith("+") && !line.startsWith("+++")) {
+        additions++;
+        currentHunk += line + "\n";
+      } else if (line.startsWith("-") && !line.startsWith("---")) {
+        deletions++;
+        currentHunk += line + "\n";
+      } else if (currentHunk && !line.startsWith("\\")) {
+        currentHunk += line + "\n";
+      }
+    }
+    if (currentHunk) hunks.push(currentHunk.trim());
+
+    files.push({
+      path: newPath,
+      oldPath: status === "renamed" ? oldPath : undefined,
+      status,
+      additions,
+      deletions,
+      hunks,
+    });
+
+    totalAdditions += additions;
+    totalDeletions += deletions;
+  }
+
+  // Generate summary
+  const summary = generateDiffSummary(files);
+
+  return { files, totalAdditions, totalDeletions, summary };
+}
+
+/**
+ * Generate a human-readable summary of the diff.
+ */
+function generateDiffSummary(files: FileDiff[]): string {
+  const added = files.filter((f) => f.status === "added");
+  const modified = files.filter((f) => f.status === "modified");
+  const deleted = files.filter((f) => f.status === "deleted");
+  const renamed = files.filter((f) => f.status === "renamed");
+
+  const parts: string[] = [];
+  if (added.length) parts.push(`新增 ${added.length} 个文件`);
+  if (modified.length) parts.push(`修改 ${modified.length} 个文件`);
+  if (deleted.length) parts.push(`删除 ${deleted.length} 个文件`);
+  if (renamed.length) parts.push(`重命名 ${renamed.length} 个文件`);
+
+  return parts.join("，") || "无变更";
+}
+
+/**
+ * Format a structured diff into a prompt-friendly string.
+ * This provides better context for the AI than raw git diff output.
+ *
+ * @param diff The structured diff to format
+ * @param maxTokens Maximum tokens allowed (uses estimation for fast path)
+ * @returns Formatted diff string
+ */
+export function formatDiffForPrompt(
+  diff: StructuredDiff,
+  maxTokens: number = 8000
+): string {
+  // 使用估算值进行快速截断（1 token ≈ 4 chars for mixed content）
+  const maxLength = maxTokens * 4;
+  const lines: string[] = [];
+
+  // Header summary
+  lines.push(`## 变更概览`);
+  lines.push(`${diff.summary}`);
+  lines.push(`总计: +${diff.totalAdditions} / -${diff.totalDeletions}`);
+  lines.push("");
+
+  // File list with details
+  lines.push(`## 文件变更详情`);
+
+  let currentLength = lines.join("\n").length;
+
+  for (const file of diff.files) {
+    const statusEmoji = {
+      added: "🆕",
+      modified: "📝",
+      deleted: "🗑️",
+      renamed: "📋",
+    }[file.status];
+
+    const fileHeader = `### ${statusEmoji} ${file.path} (+${file.additions}/-${file.deletions})`;
+
+    // Check if we have room for this file
+    if (currentLength + fileHeader.length > maxLength * 0.8) {
+      lines.push(`\n... 还有 ${diff.files.indexOf(file)} 个文件未显示`);
+      break;
+    }
+
+    lines.push(fileHeader);
+
+    // Add hunks if space allows
+    for (const hunk of file.hunks) {
+      const hunkText = "```diff\n" + hunk + "\n```";
+      if (currentLength + hunkText.length > maxLength) {
+        lines.push("(更多变更已省略)");
+        break;
+      }
+      lines.push(hunkText);
+      currentLength += hunkText.length;
+    }
+
+    lines.push("");
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Format diff with precise token counting (async version).
+ * Uses the tokenizer service for accurate token limits.
+ *
+ * @param diff The structured diff to format
+ * @param maxTokens Maximum tokens allowed
+ * @returns Formatted diff string with accurate token limiting
+ */
+export async function formatDiffForPromptPrecise(
+  diff: StructuredDiff,
+  maxTokens: number = 8000
+): Promise<{ formatted: string; tokenCount: number; truncated: boolean }> {
+  const lines: string[] = [];
+  let truncated = false;
+
+  // Header summary (always include)
+  lines.push(`## 变更概览`);
+  lines.push(`${diff.summary}`);
+  lines.push(`总计: +${diff.totalAdditions} / -${diff.totalDeletions}`);
+  lines.push("");
+
+  // File list with details
+  lines.push(`## 文件变更详情`);
+
+  // Get current token count
+  const { count: headerTokens } = await countTokensSmart(lines.join("\n"));
+  let currentTokens = headerTokens;
+
+  // Reserve tokens for truncation message
+  const reservedTokens = 50;
+  const availableTokens = maxTokens - reservedTokens;
+
+  for (let i = 0; i < diff.files.length; i++) {
+    const file = diff.files[i];
+    const statusEmoji = {
+      added: "🆕",
+      modified: "📝",
+      deleted: "🗑️",
+      renamed: "📋",
+    }[file.status];
+
+    const fileHeader = `### ${statusEmoji} ${file.path} (+${file.additions}/-${file.deletions})`;
+
+    // Check if we have room for this file header
+    const { count: headerCount } = await countTokensSmart(fileHeader);
+    if (currentTokens + headerCount > availableTokens * 0.9) {
+      const remaining = diff.files.length - i;
+      lines.push(`\n... 还有 ${remaining} 个文件未显示`);
+      truncated = true;
+      break;
+    }
+
+    lines.push(fileHeader);
+    currentTokens += headerCount;
+
+    // Add hunks if space allows
+    for (const hunk of file.hunks) {
+      const hunkText = "```diff\n" + hunk + "\n```";
+      const { count: hunkCount } = await countTokensSmart(hunkText);
+
+      if (currentTokens + hunkCount > availableTokens) {
+        lines.push("(更多变更已省略)");
+        truncated = true;
+        break;
+      }
+
+      lines.push(hunkText);
+      currentTokens += hunkCount;
+    }
+
+    lines.push("");
+  }
+
+  const formatted = lines.join("\n");
+  const { count: finalCount } = await countTokensSmart(formatted);
+
+  return {
+    formatted,
+    tokenCount: finalCount,
+    truncated,
+  };
+}
+
+// ============================================================================
+// Structured Commit Message Types
+// ============================================================================
+
+// Types moved to ./git-types.ts
+
+/**
+ * Parse a conventional commit message string into structured parts.
+ */
+export function parseCommitMessage(text: string): StructuredCommitMessage {
+  const lines = text.trim().split("\n");
+  const headerLine = lines[0] || "";
+
+  // Match: type(scope): subject  OR  type: subject
+  const headerMatch = headerLine.match(/^(\w+)(?:\(([^)]*)\))?:\s*(.+)$/);
+
+  // Extract bullet points from body
+  const detailMatches = text.matchAll(/^-\s*(.+)$/gm);
+  const details = [...detailMatches].map((m) => m[1].trim());
+
+  return {
+    type: headerMatch?.[1] || "feat",
+    scope: headerMatch?.[2] || "",
+    subject: headerMatch?.[3]?.trim() || "",
+    details,
+  };
+}
+
+/**
+ * Format a structured commit message back to string.
+ */
+export function formatCommitMessage(msg: StructuredCommitMessage): string {
+  const header = msg.scope
+    ? `${msg.type}(${msg.scope}): ${msg.subject}`
+    : `${msg.type}: ${msg.subject}`;
+
+  if (msg.details.length === 0) {
+    return header;
+  }
+
+  const body = msg.details.map((d) => `- ${d}`).join("\n");
+  return `${header}\n\n${body}`;
+}
+
+// ============================================================================
+// Commit Message Generation
+// ============================================================================
+
+const COMMIT_SYSTEM_PROMPT = `你是一位资深开发者，专门负责生成规范的 Git 提交信息。
+请只输出提交信息本身，不要添加任何额外的解释或 Markdown 格式。
+注意识别和忽略可以被视为"噪声"的纯格式化变更（如空白字符、换行、缩进调整等），除非这些变更是提交的主要目的（如 style 类型）。`;
+
+const COMMIT_USER_PROMPT_TEMPLATE = `请根据以下 Git Diff 生成一条符合 Conventional Commits 规范的提交信息。
+
+格式要求：
+1. 结构：
+   <type>(<scope>): <主题>
+   
+   - <详细说明 1>
+   - <详细说明 2>
+
+2. 约束：
+   - <type> 必须是以下之一：feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
+   - <scope> 可选但推荐填写（文件名或模块名）
+   - <主题> 使用中文，祈使语气，不加句号，50字符以内
+   - 详细说明使用中文
+
+3. 警告：
+   - 如果发现大量仅涉及 import 排序、空白行调整或代码格式化的变更，请将其归类为 style 或 chore，并在详细说明中指出，不要将其误解为功能变更。
+
+4. Diff 内容：
+{{DIFF}}`;
 
 /**
  * Generate a commit message using AI based on the provided diff.
  *
  * @param diff The git diff content
- * @param config AI configuration (endpoint, model, apiKey)
- * @returns The generated commit message
+ * @param worktreePath Optional worktree path for token tracking
+ * @param branch Optional branch name for token tracking
+ * @param onProgress Optional progress callback for UI updates
+ * @returns The generated commit message as structured object
  */
 export async function generateCommitMessage(
   diff: string,
-  config: AIConfig
-): Promise<string> {
-  const prompt = `
-You are a senior developer. Generate a Conventional Commits compliant commit message for the following Git Diff.
+  worktreePath?: string,
+  branch?: string,
+  onProgress?: (status: string) => void
+): Promise<StructuredCommitMessage> {
+  const client = aiService.getClient();
+  const model = aiService.getModel("text");
 
-Requirements:
-1. Format: <type>(<scope>): <subject>
-   - <detailed bullet point 1>
-   - <detailed bullet point 2>
-2. Language: Type/Scope in English, Subject/Details in Chinese.
-3. Content:
-   - Subject: Concise summary (under 50 chars).
-   - Details: Detailed list of changes.
-4. Output: Only the commit message, no explanation.
+  onProgress?.("解析 Diff 结构...");
+  // Parse and structure the diff for better AI understanding
+  const structuredDiff = parseDiff(diff);
 
-Diff context:
-${diff.slice(0, 4000)}
-    `;
+  console.group("AI Commit Message Generation Debug");
+  console.log("Model:", model.id);
+  console.log("Context Window:", model.contextWindow);
+  console.log("Parsed Files:", structuredDiff.files.length);
+  console.log(
+    "File Paths:",
+    structuredDiff.files.map((f) => f.path)
+  );
 
-  try {
-    const response = await fetch(config.endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [{ role: "user", content: prompt }],
+  // Define summarizer for smart diff processing
+  const summarizer = async (content: string) => {
+    try {
+      const completion = await client.chat.completions.create({
+        model: model.id,
+        messages: [
+          {
+            role: "system",
+            content:
+              "你是一个代码变更总结助手。请简明扼要地总结给定的代码变更。",
+          },
+          { role: "user", content: content },
+        ],
         temperature: 0.2,
-      }),
-    });
+      });
+      return completion.choices[0]?.message?.content || "";
+    } catch (e) {
+      console.error("Summarization failed:", e);
+      return "总结生成失败";
+    }
+  };
 
-    if (!response.ok) {
-      throw new Error(`AI API request failed: ${response.statusText}`);
+  // Use Smart Diff Processing
+  onProgress?.("计算 Token 数量...");
+  const formattedDiff = await smartProcessDiff(
+    structuredDiff,
+    model.contextWindow,
+    summarizer,
+    onProgress
+  );
+
+  // No need for separate diff calculation/truncation logic as smartProcessDiff handles it
+  // However, we can log the length of the result
+  const { count: finalDiffTokens } = await countTokensSmart(formattedDiff);
+  console.log("Final Formatted Diff Tokens:", finalDiffTokens);
+
+  // console.log("Diff Tokens (calculated):", diffTokens); // Handled in smartProcessDiff
+  // console.log("Diff Truncated:", truncated);
+
+  const prompt = COMMIT_USER_PROMPT_TEMPLATE.replace("{{DIFF}}", formattedDiff);
+
+  // Estimate total prompt tokens
+  const systemTokens = estimateTokens(COMMIT_SYSTEM_PROMPT);
+  const promptTemplateTokens = estimateTokens(prompt) - finalDiffTokens; // rough estimate
+  const totalEstimatedInput =
+    systemTokens + finalDiffTokens + promptTemplateTokens;
+
+  console.log("Estimated Total Input Tokens:", totalEstimatedInput);
+
+  onProgress?.("生成提交信息...");
+  const startTime = Date.now();
+
+  // Use streaming API for real-time progress
+  const stream = await client.chat.completions.create({
+    model: model.id,
+    messages: [
+      { role: "system", content: COMMIT_SYSTEM_PROMPT },
+      { role: "user", content: prompt },
+    ],
+    temperature: 0.2,
+    stream: true,
+    stream_options: { include_usage: true }, // Get usage info at the end
+  });
+
+  // Accumulate response content and track tokens for both reasoning and output
+  let content = "";
+  let reasoningContent = "";
+  let usage: { prompt_tokens: number; completion_tokens: number } | null = null;
+
+  for await (const chunk of stream) {
+    // Handle reasoning content (for models like DeepSeek that support it)
+    // The reasoning_content field may be in delta or a custom field
+    const delta = chunk.choices[0]?.delta as any;
+
+    if (delta?.reasoning_content) {
+      reasoningContent += delta.reasoning_content;
+      const reasoningTokens = Math.ceil(reasoningContent.length / 3);
+      onProgress?.(`思考中: ${reasoningTokens} tokens`);
     }
 
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content || "";
-    return content.trim();
-  } catch (error) {
-    console.error("Failed to generate commit message:", error);
-    throw error;
+    // Handle regular content output
+    if (delta?.content) {
+      content += delta.content;
+      const outputTokens = Math.ceil(content.length / 3);
+      onProgress?.(`输出中: ${outputTokens} tokens`);
+    }
+
+    // Capture usage from final chunk
+    if (chunk.usage) {
+      usage = {
+        prompt_tokens: chunk.usage.prompt_tokens,
+        completion_tokens: chunk.usage.completion_tokens,
+      };
+    }
   }
+
+  console.log("AI Response Time:", Date.now() - startTime, "ms");
+
+  // Track token usage if worktree path provided
+  if (worktreePath && usage) {
+    recordTokenUsage(
+      worktreePath,
+      branch || "unknown",
+      usage.prompt_tokens,
+      usage.completion_tokens,
+      model.id
+    );
+    console.log("Actual Usage:", usage);
+  }
+
+  console.groupEnd();
+
+  // Clean up markdown code blocks if present
+  const cleaned = content
+    .replace(/^```(git-commit|markdown)?\n?|\n?```$/g, "")
+    .trim();
+
+  return parseCommitMessage(cleaned);
+}
+
+// ============================================================================
+// Legacy Exports (Backward Compatibility)
+// ============================================================================
+
+/** @deprecated Use aiService.getClient() instead */
+export function getAIClient(): OpenAI {
+  return aiService.getClient();
+}
+
+/** @deprecated Use aiService.reset() instead */
+export function resetAIClient(): void {
+  aiService.reset();
 }

@@ -7,23 +7,47 @@ interface Props {
   isOpen: boolean;
   triggerRect?: DOMRect | null;
   triggerElement?: HTMLElement | null;
-  position?: "bottom-left" | "bottom-center" | "bottom-right";
+  position?:
+    | "bottom-left"
+    | "bottom-center"
+    | "bottom-right"
+    | "top-left"
+    | "top-center"
+    | "top-right";
   width?: number | "trigger" | "auto";
   offset?: number;
+  modal?: boolean; // 启用模态模式，用于在其他模态框内使用
 }
 
 const props = withDefaults(defineProps<Props>(), {
   position: "bottom-left",
   width: "auto",
   offset: 4,
+  modal: false,
 });
 
+const emit = defineEmits<{
+  (e: "update:isOpen", value: boolean): void;
+}>();
+
 // Map legacy 'position' to BasePopover 'placement'
-const placement = computed(() => {
-  if (props.position === "bottom-center") {
-    return "bottom-center";
-  }
-  return props.position === "bottom-right" ? "bottom-end" : "bottom-start";
+type Placement =
+  | "bottom-start"
+  | "bottom-center"
+  | "bottom-end"
+  | "top-start"
+  | "top-center"
+  | "top-end";
+const placement = computed((): Placement => {
+  const posMap: Record<string, Placement> = {
+    "bottom-left": "bottom-start",
+    "bottom-center": "bottom-center",
+    "bottom-right": "bottom-end",
+    "top-left": "top-start",
+    "top-center": "top-center",
+    "top-right": "top-end",
+  };
+  return posMap[props.position] || "bottom-start";
 });
 </script>
 
@@ -35,6 +59,8 @@ const placement = computed(() => {
     :placement="placement"
     :width="width"
     :offset="offset"
+    :modal="modal"
+    @update:is-open="emit('update:isOpen', $event)"
   >
     <BaseMenu>
       <slot />

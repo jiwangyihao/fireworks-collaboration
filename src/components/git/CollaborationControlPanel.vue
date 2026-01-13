@@ -15,13 +15,34 @@ import { invoke } from "@tauri-apps/api/core";
 import ContextMenu from "../ContextMenu.vue";
 import MenuItem from "../MenuItem.vue";
 import SubMenu from "../SubMenu.vue";
+import DropdownMenu from "../DropdownMenu.vue";
+import { formatCommitMessage } from "../../utils/ai";
 
 const gitStore = useGitStore();
 const toast = useToastStore();
 
+// Structured Commit Message
+const COMMIT_TYPES = [
+  "feat",
+  "fix",
+  "docs",
+  "style",
+  "refactor",
+  "perf",
+  "test",
+  "build",
+  "ci",
+  "chore",
+  "revert",
+] as const;
+
+const commitType = ref<string>("feat");
+const commitScope = ref<string>("");
+const commitSubject = ref<string>("");
+const commitDetails = ref<string[]>([""]);
+const commitTypeDropdownOpen = ref(false);
+const commitTypeButtonRef = ref<HTMLElement | null>(null);
 // UI State
-const commitMessageSummary = ref("");
-const commitMessageDesc = ref("");
 const selectedFile = ref<string | null>(null);
 const selectedFileStaged = ref<boolean>(false);
 const originalContent = ref("");
@@ -484,6 +505,9 @@ const allFiles = computed(() => {
 
 const currentDiff = computed(() => gitStore.diffContent);
 const isAiGenerating = computed(() => gitStore.aiGenerating);
+const aiGeneratingStatus = computed(
+  () => gitStore.aiGeneratingStatus || "生成中..."
+);
 
 const isOpen = computed({
   get: () => gitStore.isPanelOpen,
@@ -548,14 +572,24 @@ const selectFile = async (path: string, staged: boolean) => {
 };
 
 const handleCommit = async () => {
-  const fullMsg =
-    commitMessageSummary.value +
-    (commitMessageDesc.value ? "\n\n" + commitMessageDesc.value : "");
-  if (!fullMsg.trim()) return;
+  if (!commitSubject.value.trim()) return;
+
+  // Build structured message and format it
+  const fullMsg = formatCommitMessage({
+    type: commitType.value,
+    scope: commitScope.value,
+    subject: commitSubject.value,
+    details: commitDetails.value.filter((d) => d.trim()),
+  });
 
   await gitStore.commit(fullMsg);
-  commitMessageSummary.value = "";
-  commitMessageDesc.value = "";
+
+  // Reset form
+  commitType.value = "feat";
+  commitScope.value = "";
+  commitSubject.value = "";
+  commitDetails.value = [""];
+
   toast.success("Commit created");
 };
 
@@ -563,13 +597,26 @@ const generateAiMessage = async () => {
   try {
     const msg = await gitStore.generateAiCommitMessage();
     if (msg) {
-      // simple split for summary/desc
-      const lines = msg.split("\n");
-      commitMessageSummary.value = lines[0];
-      commitMessageDesc.value = lines.slice(1).join("\n").trim();
+      // AI now returns StructuredCommitMessage directly
+      commitType.value = msg.type;
+      commitScope.value = msg.scope;
+      commitSubject.value = msg.subject;
+      commitDetails.value = msg.details.length > 0 ? msg.details : [""];
     }
   } catch (e) {
     console.error(e);
+    toast.error("AI 生成失败");
+  }
+};
+
+// Helper functions for details list
+const addDetail = () => {
+  commitDetails.value.push("");
+};
+
+const removeDetail = (index: number) => {
+  if (commitDetails.value.length > 1) {
+    commitDetails.value.splice(index, 1);
   }
 };
 
@@ -887,29 +934,109 @@ const handleSelectCommitFile = async (file: any) => {
 
           <!-- Commit Section (Fixed Bottom) -->
           <div class="p-3 border-t border-base-300 bg-base-200">
-            <input
-              v-model="commitMessageSummary"
-              type="text"
-              class="input input-xs input-bordered w-full mb-2"
-              placeholder="摘要（必填）"
-            />
-            <textarea
-              v-model="commitMessageDesc"
-              class="textarea textarea-xs textarea-bordered w-full h-16 mb-2 resize-none"
-              placeholder="详细描述"
-            ></textarea>
+            <!-- Row 1: Type, Scope, Subject -->
+            <div class="flex gap-2 mb-2">
+              <!-- Type Dropdown -->
+              <button
+                ref="commitTypeButtonRef"
+                class="btn btn-xs btn-ghost border border-base-content/20 gap-1 min-w-0 shrink-0"
+                @click="commitTypeDropdownOpen = !commitTypeDropdownOpen"
+              >
+                {{ commitType }}
+                <BaseIcon icon="ph--caret-down" class="w-3 h-3 opacity-60" />
+              </button>
+              <DropdownMenu
+                :is-open="commitTypeDropdownOpen"
+                :trigger-element="commitTypeButtonRef"
+                :modal="true"
+                position="top-left"
+                @update:is-open="commitTypeDropdownOpen = $event"
+              >
+                <MenuItem
+                  v-for="t in COMMIT_TYPES"
+                  :key="t"
+                  :active="commitType === t"
+                  @click="
+                    commitType = t;
+                    commitTypeDropdownOpen = false;
+                  "
+                >
+                  {{ t }}
+                </MenuItem>
+              </DropdownMenu>
 
+              <!-- Scope Input (auto width, compact) -->
+              <input
+                v-model="commitScope"
+                type="text"
+                class="input input-xs input-bordered min-w-[32px] max-w-[80px] shrink compact-input"
+                :style="{
+                  width: `${Math.max(32, commitScope.length * 7 + 12)}px`,
+                }"
+                placeholder="scope"
+              />
+
+              <!-- Subject Input -->
+              <input
+                v-model="commitSubject"
+                type="text"
+                class="input input-xs input-bordered flex-1 compact-input"
+                placeholder="主题（必填）"
+              />
+            </div>
+
+            <!-- Details List -->
+            <div class="space-y-1 mb-2">
+              <div
+                v-for="(detail, index) in commitDetails"
+                :key="index"
+                class="flex gap-1 items-center"
+              >
+                <span class="text-xs text-base-content/50">-</span>
+                <input
+                  v-model="commitDetails[index]"
+                  type="text"
+                  class="input input-xs input-bordered flex-1 compact-input"
+                  placeholder="详细说明"
+                />
+                <button
+                  v-if="commitDetails.length > 1"
+                  class="btn btn-ghost btn-xs btn-square text-error"
+                  @click="removeDetail(index)"
+                >
+                  <BaseIcon icon="ph--minus" class="w-3 h-3" />
+                </button>
+              </div>
+              <button
+                class="btn btn-ghost btn-xs gap-1 text-base-content/70"
+                @click="addDetail"
+              >
+                <BaseIcon icon="ph--plus" class="w-3 h-3" />
+                添加说明
+              </button>
+            </div>
+
+            <!-- Action Buttons -->
             <div class="flex gap-2">
               <button
                 class="btn btn-xs btn-outline border-base-content/30 flex-1"
                 @click="generateAiMessage"
                 :disabled="isAiGenerating"
               >
-                <BaseIcon icon="ph--sparkle" class="w-3 h-3" /> AI 生成
+                <span v-if="isAiGenerating" class="flex items-center gap-1">
+                  <span class="loading loading-spinner loading-xs"></span>
+                  <span class="text-[10px] truncate max-w-24">{{
+                    aiGeneratingStatus
+                  }}</span>
+                </span>
+                <span v-else class="flex items-center gap-1">
+                  <BaseIcon icon="ph--sparkle" class="w-3 h-3" />
+                  AI 生成
+                </span>
               </button>
               <button
                 class="btn btn-xs btn-primary flex-1"
-                :disabled="!commitMessageSummary"
+                :disabled="!commitSubject"
                 @click="handleCommit"
               >
                 提交到 {{ gitStore.currentBranch }}
@@ -1381,3 +1508,11 @@ const handleSelectCommitFile = async (file: any) => {
     />
   </ContextMenu>
 </template>
+
+<style scoped>
+/* 紧凑输入框：进一步减小左右内边距 */
+.compact-input {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+</style>

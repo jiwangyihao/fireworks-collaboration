@@ -378,3 +378,63 @@ if (props.isStaged) {
 2.  **SubMenu 交互优化**：
     - 自动检测父级 Modal 环境。
     - 在 Modal 内自动采用 "Teleport to Dialog" 策略，既保持交互性（非 Inert），又突破裁切（Top Layer）。
+
+## 10. E3.3 高级提交功能实现 (Completed)
+
+> **状态**: 已完成
+> **功能**: AI 辅助提交信息生成、智能 Diff 处理、Token 用量统计
+
+### 10.1 全局 AI 服务 (`src/utils/ai.ts`)
+
+- **单例架构**: 实现 `AIService` 类管理 OpenAI 客户端生命周期。
+- **流式支持**:
+  - `generateCommitMessage` 启用 `stream: true` 提供实时反馈。
+  - **双阶段追踪**: 分别追踪 "思考中" (Reasoning) 和 "输出中" (Output) 的 Token。
+  - **实时反馈**: 通过 `onProgress` 回调向 UI 提供实时的 Token 计数更新。
+- **增强解析**:
+  - `parseDiff` 增强支持 Git 八进制转义序列 (如 `\344\272\244` -> `交`)，完美支持中文路径。
+  - 正确解析文件权限模式和引用路径。
+- **Prompt 优化**:
+  - `COMMIT_SYSTEM_PROMPT`: 明确警告 AI 忽略非功能性的格式化变更（空白、导入排序等）。
+  - `COMMIT_USER_PROMPT_TEMPLATE`: 包含 Conventional Commits 规范的具体约束。
+
+### 10.2 智能 Diff 处理 (`src/utils/smart-diff.ts`)
+
+- **递归总结策略**: 实现了针对超大 Diff (超过 Context Window) 的分治处理策略。
+  - **动态分组**: 实时计算每个文件 Diff 的 Token 数，按 limit (如 8k/16k) 动态打包成组。
+  - **递归总结**: 利用 LLM 对单个过大的组进行摘要，生成高层语义描述。
+  - **智能合并与压缩**:
+    - 尝试合并相邻组的总结。
+    - 如果合并后仍超限，触发 **Ratio-based Compression**：计算目标 Token 比例，要求 LLM 将总结压缩至原来的 ~90% 大小，保留核心架构变更。
+- **Token 计数**: 集成 `@huggingface/transformers` (`tokenizer.ts`) 实现本地精确分词计数，确保不超过模型上下文窗口。
+- **Prompt 优化**:
+  - 使用明确的文本标记（`[新增]`, `[修改]`）替代 Emoji，降低 Token 消耗并减少歧义。
+  - 总结 Prompt 明确要求识别并标记 "代码风格调整"，避免将格式化变更误报为功能修改。
+
+### 10.3 Token 用量追踪 (`src/utils/token-tracker.ts`)
+
+- **工作树绑定**: Token 用量数据以 `worktreePath` 为主键进行隔离。
+- **持久化存储 (KV Store)**:
+  - 后端 (`src-tauri/src/app/commands/kv.rs`): 实现轻量级基于文件的 KV 存储，数据保存在 `app_config_dir/kv/` 下的 JSON 文件中。
+  - 存储 Key 生成策略: `getStorageKey` 将路径哈希化，确保文件名安全。
+- **响应式架构**:
+  - 前端 `TokenTracker` 维护内存缓存与事件总线 (`onTokenUpdate`)。
+  - **解决引用陷阱**: `AIUsageIndicator` 通过浅拷贝 (`{...usage}`) 强制触发 Vue 响应式更新，解决对象引用不变导致的 UI 不刷新问题。
+  - **路径规范化**: 统一使用 `toLowerCase()` 和正斜杠 `/` 处理路径，彻底解决 Windows/Linux 路径差异导致的匹配失败。
+
+### 10.4 UI/UX 增强
+
+- **协作控制面板 (`CollaborationControlPanel`)**:
+  - **混合防抖策略**:
+    - 常规状态：使用 trailing debounce 防止闪烁。
+    - 流式状态（AI 生成中）：**Bypass Debounce**，直接透传 `onProgress` 事件，实现平滑的 "思考中... X tokens" 计数器动画。
+  - **交互组件升级**:
+    - `Type` 选择器：重构为 `DropdownMenu`，支持 `modal` 模式（解决 Dialog 遮挡问题）和 `top-left` 向上展开定位。
+    - `Scope` 输入框：实现输入内容宽度的动态计算 (`Math.max(32, length * 7 + 12)`)，配合 `.compact-input` 样式极致压榨空间。
+- **AI 用量指示器**:
+  - 悬浮显示详细统计（Prompt / Completion / Total）。
+
+### 10.5 依赖更新
+
+- 新增 `@huggingface/transformers`: 用于客户端精准 Token 计数 (Tokenizer 支持)。
+- 新增 `openai`: 官方 API 客户端支持。

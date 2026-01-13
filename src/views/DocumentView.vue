@@ -27,6 +27,7 @@ import ContextMenu from "../components/ContextMenu.vue";
 import DropdownMenu from "../components/DropdownMenu.vue";
 import MenuItem from "../components/MenuItem.vue";
 import GitStatusIndicator from "../components/git/GitStatusIndicator.vue";
+import AIUsageIndicator from "../components/git/AIUsageIndicator.vue";
 import CollaborationControlPanel from "../components/git/CollaborationControlPanel.vue";
 
 const route = useRoute();
@@ -787,6 +788,7 @@ async function handleDeleteConfirm() {
           </button>
         </template>
         <GitStatusIndicator />
+        <AIUsageIndicator />
       </div>
     </div>
 
