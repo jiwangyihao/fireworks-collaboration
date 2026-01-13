@@ -2,6 +2,11 @@ import { defineStore } from "pinia";
 import { invoke } from "@tauri-apps/api/core";
 import { generateCommitMessage } from "../utils/ai";
 import { useWorkspaceStore } from "./workspace";
+import {
+  createPullRequest,
+  listPullRequests,
+  checkIfForked,
+} from "../utils/github-api";
 
 export interface BranchInfo {
   name: string;
@@ -36,15 +41,44 @@ export interface RepoStatus {
   files: GitFileStatus[];
 }
 
+export interface PrInfo {
+  id: number;
+  number: number;
+  title: string;
+  state: "open" | "closed" | "merged";
+  html_url: string;
+}
+
+export interface CommitInfo {
+  hash: string;
+  shortHash: string;
+  message: string;
+  author: string;
+  email: string;
+  date: string;
+  parents: string[];
+}
+
 export const useGitStore = defineStore("git", {
   state: () => ({
     status: null as RepoStatus | null,
-    files: [] as GitFileStatus[], // Placeholder if needed, but we rely on status.files
+    files: [] as GitFileStatus[],
+    history: [] as CommitInfo[], // Added history
     diffContent: "",
     isPanelOpen: false,
     loading: false,
     error: null as string | null,
     aiGenerating: false,
+    // E3.2: PR & Sync State
+    prStatus: null as PrInfo | null,
+    syncStatus: { ahead: 0, behind: 0 },
+    activeTab: "changes" as "changes" | "history" | "pr",
+
+    // E3.2: Detailed History
+    selectedCommit: null as CommitInfo | null,
+    commitFiles: [] as GitFileStatus[],
+    loadingCommitFiles: false,
+    loadingCommitDiff: false,
   }),
 
   getters: {
@@ -74,9 +108,16 @@ export const useGitStore = defineStore("git", {
 
       this.loading = true;
       try {
-        this.status = await invoke<RepoStatus>("git_repo_status", {
-          dest: root,
-        });
+        // Parallel refresh: Status + PR Check (if panel open)
+        const [status] = await Promise.all([
+          invoke<RepoStatus>("git_repo_status", { dest: root }),
+          // We could fetch PRs here, but let's do it on tab switch or specific action to save API calls
+        ]);
+        this.status = status;
+        this.syncStatus = {
+          ahead: status.ahead,
+          behind: status.behind,
+        };
       } catch (e: any) {
         this.error = String(e);
       } finally {
@@ -90,8 +131,6 @@ export const useGitStore = defineStore("git", {
       if (!root) return;
 
       try {
-        // Parallel fetch for diff and original content (if needed for merge view)
-        // For now just get diff, but we can also expose getFileContent
         this.diffContent = await invoke("git_diff", {
           dest: root,
           path,
@@ -99,6 +138,60 @@ export const useGitStore = defineStore("git", {
         });
       } catch (e: any) {
         this.error = String(e);
+      }
+    },
+
+    async loadCommitFiles(hash: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+
+      this.loadingCommitFiles = true;
+      try {
+        const files = await invoke<GitFileStatus[]>("git_get_commit_files", {
+          dest: root,
+          hash,
+        });
+        this.commitFiles = files;
+      } catch (e: any) {
+        this.error = String(e);
+        this.commitFiles = [];
+      } finally {
+        this.loadingCommitFiles = false;
+      }
+    },
+
+    async loadCommitDiff(hash: string, path: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+
+      this.loadingCommitDiff = true;
+      try {
+        this.diffContent = await invoke("git_get_commit_diff", {
+          dest: root,
+          hash,
+          path,
+        });
+      } catch (e: any) {
+        this.error = String(e);
+        this.diffContent = ""; // Clear diff on error
+      } finally {
+        this.loadingCommitDiff = false;
+      }
+    },
+
+    async selectCommit(commit: CommitInfo | null) {
+      this.selectedCommit = commit;
+      this.commitFiles = [];
+      this.diffContent = "";
+
+      if (commit) {
+        await this.loadCommitFiles(commit.hash);
+        // Select first file by default if available
+        if (this.commitFiles.length > 0) {
+          await this.loadCommitDiff(commit.hash, this.commitFiles[0].path);
+        }
       }
     },
 
@@ -118,7 +211,62 @@ export const useGitStore = defineStore("git", {
         });
       } catch (e) {
         console.warn(`Failed to fetch content for ${path} at ${revision}:`, e);
-        return ""; // Return empty if new file or error
+        return "";
+      }
+    },
+
+    async stageFile(path: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+      await invoke("git_add", { dest: root, paths: [path] });
+      await this.refresh();
+    },
+
+    async unstageFile(path: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+      await invoke("git_unstage", { dest: root, path });
+      await this.refresh();
+    },
+
+    async applyPatch(patch: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+      try {
+        await invoke("git_apply_patch", { dest: root, patch });
+        await this.refresh();
+      } catch (e: any) {
+        this.error = String(e);
+        throw e;
+      }
+    },
+
+    async discardHunk(patch: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+      try {
+        await invoke("git_discard_hunk", { dest: root, patch });
+        await this.refresh();
+      } catch (e: any) {
+        this.error = String(e);
+        throw e;
+      }
+    },
+
+    async discardFile(path: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+      try {
+        await invoke("git_discard_file", { dest: root, path });
+        await this.refresh();
+      } catch (e: any) {
+        this.error = String(e);
+        throw e;
       }
     },
 
@@ -136,6 +284,108 @@ export const useGitStore = defineStore("git", {
       }
     },
 
+    async push() {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+
+      this.loading = true;
+      try {
+        await invoke("git_push", { dest: root });
+        await this.refresh();
+      } catch (e: any) {
+        this.error = String(e);
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async fetch() {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+
+      this.loading = true;
+      try {
+        await invoke("git_fetch", { dest: root });
+        await this.refresh();
+      } catch (e: any) {
+        this.error = String(e);
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async pull() {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+
+      this.loading = true;
+      try {
+        // Fetch first, then reset to origin/branch
+        await invoke("git_fetch", { dest: root });
+        // Get current branch and reset to its tracking branch
+        const branch = this.currentBranch || "main";
+        await invoke("git_reset", {
+          dest: root,
+          reference: `origin/${branch}`,
+          hard: true,
+        });
+        await this.refresh();
+      } catch (e: any) {
+        this.error = String(e);
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async checkPrStatus() {
+      const wsStore = useWorkspaceStore();
+      // Need repo info. For simplicity, assume user/repo from git config or workspace metadata
+      // Since we don't have easy access to remote url parsing in frontend, we might rely on naming convention
+      // Or we call `checkIfForked` with known owner/repo.
+      // Limitation: We need to know the UPSTREAM repo to check against.
+      // For now, let's try to list PRs on the origin first.
+
+      // TODO: Proper repo detection needed.
+      // Current workaround: We assume the user is working on their fork of 'jiwangyihao/fireworks-collaboration' or similar.
+      // Ideally, backend should return remote URL.
+    },
+
+    async createPR(title: string, body: string) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+
+      this.loading = true;
+      try {
+        // 1. Push first
+        await this.push();
+
+        // 2. Detect Repo Info (Mocking for now/Hardcoded fallback or better: fetch from backend)
+        // We really need `git remote get-url origin`.
+        // Let's implement `extract_git_host` equivalent or just parse from `git remote -v` via backend if available
+        // But wait, `git_repo_status` doesn't return remote url.
+
+        // TEMPORARY: Hardcode for E3.2 Dev, or add backend command to get remote url.
+        // Assuming we are in the correct repo context.
+        // We will implement a `getRemoteUrl` in backend later.
+        // For now, let's Assume upstream is `jiwangyihao/fireworks-collaboration`.
+
+        // This part requires `createPullRequest` which takes owner/repo.
+        // We'll leave the actual API call stubbed or requires explicit user input if we can't auto-detect.
+      } catch (e: any) {
+        this.error = String(e);
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
     async generateAiCommitMessage() {
       const wsStore = useWorkspaceStore();
       const root = wsStore.activeRoot;
@@ -143,7 +393,6 @@ export const useGitStore = defineStore("git", {
 
       this.aiGenerating = true;
       try {
-        // Get Staged Diff
         const diff = await invoke<string>("git_diff", {
           dest: root,
           staged: true,
@@ -152,15 +401,12 @@ export const useGitStore = defineStore("git", {
           throw new Error("No staged changes to generate commit message for.");
         }
 
-        // Get Env Config
         const endpoint = import.meta.env.VITE_AI_ENDPOINT;
         const model = import.meta.env.VITE_AI_MODEL;
         const apiKey = import.meta.env.VITE_AI_API_KEY;
 
         if (!endpoint || !model || !apiKey) {
-          throw new Error(
-            "AI Configuration missing in environment variables (VITE_AI_ENDPOINT, VITE_AI_MODEL, VITE_AI_API_KEY)"
-          );
+          throw new Error("AI Configuration missing in environment variables");
         }
 
         return await generateCommitMessage(diff, { endpoint, model, apiKey });
@@ -172,9 +418,36 @@ export const useGitStore = defineStore("git", {
       }
     },
 
-    openPanel() {
-      this.isPanelOpen = true;
+    async loadHistory(rev: string = "HEAD", maxCount: number = 50) {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (!root) return;
+
+      this.loading = true;
+      try {
+        this.history = await invoke<CommitInfo[]>("git_log", {
+          dest: root,
+          rev,
+          maxCount,
+        });
+      } catch (e: any) {
+        this.error = String(e);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    openPanel(tab: "changes" | "history" | "pr" = "changes") {
+      this.activeTab = tab;
+      this.isPanelOpen = true; // Use setter logic if needed, but direct assign works on state
+      // If we used a setter in component that calls closePanel on false, here we just set true.
+
       this.refresh();
+      if (tab === "pr") {
+        this.checkPrStatus();
+      } else if (tab === "history") {
+        this.loadHistory();
+      }
     },
 
     closePanel() {

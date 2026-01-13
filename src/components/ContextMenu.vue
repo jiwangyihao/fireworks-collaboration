@@ -8,11 +8,21 @@ interface Props {
   x: number;
   y: number;
   zIndex?: number;
+  /**
+   * Use modal mode for context menu inside other modals.
+   * This allows the menu to receive clicks even when inside a modal dialog.
+   */
+  modal?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   zIndex: 50,
+  modal: false,
 });
+
+const emit = defineEmits<{
+  (e: "update:modelValue", value: boolean): void;
+}>();
 
 // Create a virtual DOMRect based on x,y coordinates
 const triggerRect = computed(() => {
@@ -29,6 +39,11 @@ const triggerRect = computed(() => {
     toJSON: () => {},
   } as DOMRect;
 });
+
+// Forward isOpen updates to parent
+function handleIsOpenUpdate(value: boolean) {
+  emit("update:modelValue", value);
+}
 </script>
 
 <template>
@@ -38,6 +53,8 @@ const triggerRect = computed(() => {
     placement="bottom-start"
     :offset="2"
     :z-index="zIndex"
+    :modal="modal"
+    @update:is-open="handleIsOpenUpdate"
   >
     <!-- 
       BaseMenu handles styling (bg, border, shadow).

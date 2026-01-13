@@ -105,6 +105,16 @@ pub enum TaskKind {
         reference: String,
         hard: bool,
     },
+    GitRevert {
+        dest: String,
+        commit_hash: String,
+        auto_commit: bool,
+    },
+    GitLog {
+        dest: String,
+        rev: Option<String>,
+        max_count: Option<u32>,
+    },
     HttpFake {
         url: String,
         method: String,
@@ -132,6 +142,8 @@ impl TaskKind {
             Self::GitRemoteAdd { .. } => "GitRemoteAdd",
             Self::GitRemoteRemove { .. } => "GitRemoteRemove",
             Self::GitReset { .. } => "GitReset",
+            Self::GitRevert { .. } => "GitRevert",
+            Self::GitLog { .. } => "GitLog",
             Self::HttpFake { .. } => "HttpFake",
             Self::Sleep { .. } => "Sleep",
             Self::Unknown => "Unknown",

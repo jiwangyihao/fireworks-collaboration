@@ -289,6 +289,19 @@ export async function startGitReset(params: {
   return invoke<string>("git_reset", args);
 }
 
+// Git Revert: 撤销指定提交
+export async function startGitRevert(params: {
+  dest: string;
+  commitHash: string;
+  autoCommit?: boolean;
+}) {
+  const { dest, commitHash, autoCommit } = params;
+  const args: Record<string, unknown> = { dest, commitHash };
+  if (autoCommit !== undefined) args.autoCommit = autoCommit;
+  else args.autoCommit = true; // default to true
+  return invoke<string>("git_revert", args);
+}
+
 // ============================================================================
 // Sync query APIs (no task creation)
 // ============================================================================

@@ -34,6 +34,11 @@
           "cmd": "node",
           "args": true,
           "sidecar": false
+        },
+        {
+          "name": "explorer",
+          "cmd": "explorer",
+          "args": true
         }
       ]
     },
@@ -76,6 +81,22 @@
       "allow": [
         {
           "path": "$APPDATA"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read",
+      "allow": [
+        {
+          "path": "$APPDATA/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-write",
+      "allow": [
+        {
+          "path": "$APPDATA/**"
         }
       ]
     },

@@ -27,6 +27,31 @@ const handleClick = () => {
       gitStore.currentBranch || "master"
     }}</span>
 
+    <!-- Sync Badge -->
+    <div
+      v-if="gitStore.syncStatus.ahead > 0 || gitStore.syncStatus.behind > 0"
+      class="badge badge-ghost badge-xs gap-1 ml-1"
+      :class="{
+        'text-warning': gitStore.syncStatus.behind > 0,
+        'text-success': gitStore.syncStatus.ahead > 0,
+      }"
+    >
+      <div
+        v-if="gitStore.syncStatus.behind > 0"
+        class="flex items-center gap-0.5"
+      >
+        <BaseIcon icon="ph--arrow-down" class="w-2 h-2" />
+        <span>{{ gitStore.syncStatus.behind }}</span>
+      </div>
+      <div
+        v-if="gitStore.syncStatus.ahead > 0"
+        class="flex items-center gap-0.5"
+      >
+        <BaseIcon icon="ph--arrow-up" class="w-2 h-2" />
+        <span>{{ gitStore.syncStatus.ahead }}</span>
+      </div>
+    </div>
+
     <!-- Status Badge -->
     <div v-if="hasChanges" class="badge badge-soft badge-neutral badge-xs ml-1">
       <div v-if="summary.staged > 0" class="flex items-center gap-0.5">

@@ -22,6 +22,8 @@ const props = withDefaults(
     disabled?: boolean;
     /** 是否隐藏原本的底部按钮栏 (用于自定义操作区) */
     hideActions?: boolean;
+    /** 自定义 modal-box 的 class */
+    modalBoxClass?: string;
   }>(),
   {
     title: "提示",
@@ -31,6 +33,7 @@ const props = withDefaults(
     confirmVariant: "primary",
     disabled: false,
     hideActions: false,
+    modalBoxClass: "",
   }
 );
 
@@ -79,7 +82,7 @@ function handleBackdropClick() {
 
 <template>
   <dialog ref="dialogRef" class="modal" @close="handleCancel">
-    <div class="modal-box p-4">
+    <div class="modal-box p-4" :class="modalBoxClass">
       <h3 v-if="title" class="font-bold text-lg mt-0 mb-0">{{ title }}</h3>
 
       <div class="text-base-content/80 text-sm">

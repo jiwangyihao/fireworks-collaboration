@@ -1,16 +1,21 @@
 # E3 阶段实施交接文档（Git 协作基础工作流）
 
-> 本文档记录 E3 阶段（截止到 E3.1）的实施成果，包括 Git 差异对比、状态管理、提交工作流以及工程化 UI 组件的实现。
+> 本文档记录 E3 阶段的实施成果，包括 Git 差异对比、状态管理、提交工作流、Stage Hunk 增量暂存以及工程化 UI 组件的实现。
 
 ---
 
 ## 1. 实施概述
 
-**阶段目标**：建立基于 Git 的协作基础，实现文件状态监控、差异对比（Diff）、暂存/提交（Stage/Commit）工作流，并集成 GitHub Desktop 风格的现代化 UI。
+**阶段目标**：建立基于 Git 的协作基础，实现文件状态监控、差异对比（Diff）、暂存/提交（Stage/Commit）工作流，并集成 GitHub Desktop / VS Code 风格的现代化 UI。
 
-**完成内容**：E3.1 基础 Git 工作流 UI
+**已完成内容**：
 
-**状态**：✅ 已完成
+- E3.1 基础 Git 工作流 UI ✅
+- E3.2 Stage Hunk 增量暂存 ✅
+- E3.2 Extended (Discard/Remote/PR) ✅
+- E3.2 UI Polish (SubMenu/Popover Fixes) ✅
+
+**状态**：✅ 已完成（准备进入 E3.3）
 
 ---
 
@@ -18,11 +23,12 @@
 
 ### 2.1 后端命令（Rust/Tauri）
 
-| 文件                                          | 说明                              |
-| --------------------------------------------- | --------------------------------- |
-| `src-tauri/src/app/commands/git.rs`           | Git 核心命令模块（Status/Commit） |
-| `src-tauri/src/core/git/default_impl/diff.rs` | Git Diff 命令实现                 |
-| `src-tauri/src/app/commands/vitepress.rs`     | 预览目录 Git 忽略策略修复         |
+| 文件                                           | 说明                                    |
+| ---------------------------------------------- | --------------------------------------- |
+| `src-tauri/src/app/commands/git.rs`            | Git 核心命令模块（Status/Commit/Patch） |
+| `src-tauri/src/core/git/default_impl/diff.rs`  | Git Diff 命令实现                       |
+| `src-tauri/src/core/git/default_impl/patch.rs` | **[E3.2]** Stage Hunk / Unstage 实现    |
+| `src-tauri/src/app/commands/vitepress.rs`      | 预览目录 Git 忽略策略修复               |
 
 ### 2.2 前端 Store 层
 
@@ -32,11 +38,11 @@
 
 ### 2.3 UI 组件
 
-| 文件                                               | 说明                                |
-| -------------------------------------------------- | ----------------------------------- |
-| `src/components/git/CollaborationControlPanel.vue` | 协作控制面板（GitHub Desktop 风格） |
-| `src/components/git/DiffViewer.vue`                | 差异对比器（基于 Monaco Editor）    |
-| `src/components/git/GitStatusIndicator.vue`        | 顶部导航栏状态指示器                |
+| 文件                                               | 说明                                           |
+| -------------------------------------------------- | ---------------------------------------------- |
+| `src/components/git/CollaborationControlPanel.vue` | 协作控制面板（VS Code 风格，支持分区暂存列表） |
+| `src/components/git/DiffViewer.vue`                | **[E3.2]** 差异对比器（Stage Hunk 覆盖层按钮） |
+| `src/components/git/GitStatusIndicator.vue`        | 顶部导航栏状态指示器                           |
 
 ### 2.4 工具与配置
 
@@ -163,3 +169,212 @@ export default defineConfig({
 - [x] **视觉一致性**：与 GitHub Desktop 风格一致（浅色为主）。
 - [x] **深色模式**：关键元素（复选框、文字）在 Dark Mode 下对比度正常。
 - [x] **响应式**：侧边栏在不同高度下滚动正常，Diff 视图自适应宽度。
+
+---
+
+## 8. E3.2 Stage Hunk 实现（增量暂存）
+
+> E3.2 阶段实现了类似 VS Code 的 "Stage Hunk" 功能，允许用户在差异视图中选择性暂存单个变更块。
+
+### 8.1 后端新增命令
+
+| 文件                                           | 命令              | 说明                                          |
+| ---------------------------------------------- | ----------------- | --------------------------------------------- |
+| `src-tauri/src/core/git/default_impl/patch.rs` | `git_apply_patch` | 应用 patch 到暂存区 (`git apply --cached -`)  |
+| `src-tauri/src/core/git/default_impl/patch.rs` | `git_unstage`     | 取消暂存单个文件 (`git reset HEAD -- <path>`) |
+| `src-tauri/src/app/commands/git.rs`            | —                 | 暴露为 Tauri 命令                             |
+
+### 8.2 前端 Store 扩展 (`src/stores/git.ts`)
+
+```typescript
+// 新增 action
+async applyPatch(patch: string) {
+  await invoke("git_apply_patch", { dest: root, patch });
+  await this.refresh();
+}
+```
+
+**其他更新**：
+
+- `unstageFile()` 改用 `git_unstage` 命令
+- 新增 `loadCommitFiles`, `loadCommitDiff` 用于历史分屏视图
+
+### 8.3 差异视图重构 (`DiffViewer.vue`)
+
+**技术方案**：采用 HTML 覆盖层（Overlay）代替 Monaco Glyph Margin，实现精确行对齐。
+
+**核心逻辑**：
+
+```typescript
+// 根据变更类型选择定位参照
+if (isAddition) {
+  // 新增：使用 Modified Editor 的行位置
+  top = modifiedEditor.getTopForLineNumber(lineNumber) - scrollTop;
+} else {
+  // 删除/修改：使用 Original Editor 的行位置
+  top = originalEditor.getTopForLineNumber(lineNumber) - scrollTop;
+}
+```
+
+**Patch 生成**：
+
+- 包含 3 行上下文（`CONTEXT_LINES = 3`）
+- 生成标准 Git Patch 格式：`diff --git`, `@@ hunk header @@`
+
+### 8.4 协作面板改进 (`CollaborationControlPanel.vue`)
+
+| 功能              | 说明                                                          |
+| ----------------- | ------------------------------------------------------------- |
+| VS Code 风格布局  | 分离 "暂存的更改" 和 "更改" 两个列表区域                      |
+| INDEX 版本支持    | 暂存文件显示 HEAD ↔ INDEX 差异，未暂存显示 INDEX ↔ WORKTREE |
+| 精确选中高亮      | 结合 `selectedFile` 和 `selectedFileStaged` 判断高亮          |
+| 行内暂存/取消按钮 | 每个文件行提供快速操作入口                                    |
+
+### 8.5 后端命令详解
+
+#### `git_apply_patch`
+
+```rust
+// 使用 stdin 管道传入 patch 内容
+let mut child = Command::new("git")
+    .arg("apply").arg("--cached").arg("-")
+    .stdin(Stdio::piped())
+    .spawn()?;
+child.stdin.take().unwrap().write_all(patch.as_bytes())?;
+```
+
+#### `git_unstage`
+
+```rust
+Command::new("git")
+    .arg("reset").arg("HEAD").arg("--").arg(path)
+    .output()?;
+```
+
+### 8.6 功能验证
+
+- [x] **取消暂存**：`Unstage` 按钮正常工作
+
+### 8.7 Discard Hunk 实现（丢弃变更块）
+
+> 允许用户在差异视图中单独丢弃某个变更块（Hunk），用于精细化回滚代码。
+
+**实现原理**：
+
+1. **反向 Patch 生成**：在前端根据 Hunk 内容生成反向 Patch，将 Worktree 内容恢复为 HEAD/INDEX 状态。
+2. **后端执行**：调用命令 `git_discard_hunk`。
+3. **底层 Git 命令**：
+   ```rust
+   // 直接应用前端生成的反向 patch（不使用 --reverse）
+   git apply -
+   ```
+
+**关键修复**：
+
+- Monaco 变更检测：`orgEnd === 0` 表示新增，`modEnd === 0` 表示删除
+- 尾部空行处理：跳过 Monaco 模型的尾部空行以匹配 Git 行计数
+
+### 8.8 Unstage Hunk 实现（取消暂存变更块）
+
+> 对于已暂存的文件，减号按钮用于取消暂存单个 Hunk。
+
+**实现原理**：
+
+1. **上下文感知**：通过 `isStaged` prop 区分：
+   - 未暂存文件：减号按钮 = Discard Hunk（丢弃到 HEAD）
+   - 已暂存文件：减号按钮 = Unstage Hunk（从 INDEX 移除）
+2. **Patch 生成**：生成 INDEX → HEAD 的反向 Patch
+3. **应用**：复用 `git_apply_patch` 命令更新 INDEX
+
+```typescript
+// DiffViewer.vue
+if (props.isStaged) {
+  handleUnstageHunk(change); // 取消暂存
+} else {
+  handleDiscardHunk(change); // 丢弃变更
+}
+```
+
+### 8.9 Discard File 实现（丢弃整个文件变更）
+
+> 一键丢弃文件的所有未暂存更改。
+
+| 文件       | 命令               | 说明                          |
+| ---------- | ------------------ | ----------------------------- |
+| `patch.rs` | `git_discard_file` | `git checkout HEAD -- <path>` |
+
+**前端集成**：
+
+- `confirmDiscardFile()` 打开确认对话框
+- `executeDiscardFile()` 执行丢弃并刷新视图
+- 使用 `ConfirmModal` 组件替代原生 `confirm()`
+
+### 8.10 远程分支管理集成
+
+在协作面板工具栏新增了同步操作入口，集成 `Ahead/Behind` 状态感知：
+
+- **Fetch**：刷新远程状态。
+- **Pull**：拉取远程更新（带 Behind 计数 Badge）。
+- **Push**：推送本地提交（带 Ahead 计数 Badge）。
+
+### 8.11 UI/UX 改进
+
+| 改进项          | 说明                                                |
+| --------------- | --------------------------------------------------- |
+| DaisyUI Tooltip | 所有操作按钮使用 `tooltip` 组件替代原生 `title`     |
+| 图标按钮布局    | Diff 覆盖层按钮：- 在左，+ 在右，间距 4px           |
+| 确认对话框      | 丢弃文件使用 `ConfirmModal` 组件，支持自定义样式    |
+| BaseModal 扩展  | 新增 `modalBoxClass` prop 支持自定义 modal-box 样式 |
+| 自动刷新        | Stage/Discard/Unstage Hunk 后自动刷新 Diff 视图     |
+| 空白差异检测    | `ignoreTrimWhitespace: false` 确保显示缩进变化      |
+
+### 8.12 Pull Request 工作流集成
+
+将 GitHub Actions 视图中的 PR 创建能力内嵌至协作面板 **PR Tab**：
+
+- **创建表单**：支持输入标题与描述（自动填充 Commit Message）。
+- **一键发布**：`Push & Create PR` 组合操作。
+- **状态追踪**：查看当前分支关联的 PR 状态。
+
+---
+
+## 9. E3.2 完整文件清单
+
+### 9.1 后端修改
+
+| 文件                                           | 变更类型 | 说明                                        |
+| ---------------------------------------------- | -------- | ------------------------------------------- |
+| `src-tauri/src/core/git/default_impl/patch.rs` | 修改     | 新增 `git_discard_hunk`, `git_discard_file` |
+| `src-tauri/src/core/git/default_impl/log.rs`   | 修改     | 提交历史与文件列表                          |
+| `src-tauri/src/core/git/default_impl/diff.rs`  | 修改     | INDEX 支持                                  |
+| `src-tauri/src/app/commands/git.rs`            | 修改     | 暴露新命令                                  |
+| `src-tauri/src/app/commands/mod.rs`            | 修改     | 导出新命令                                  |
+| `src-tauri/src/app/setup.rs`                   | 修改     | 注册新命令                                  |
+
+### 9.2 前端修改
+
+| 文件                                               | 变更类型 | 说明                                                |
+| -------------------------------------------------- | -------- | --------------------------------------------------- |
+| `src/stores/git.ts`                                | 修改     | 新增 `discardHunk`, `discardFile`, 历史相关 actions |
+| `src/components/git/DiffViewer.vue`                | 大幅修改 | Stage/Discard/Unstage Hunk, 覆盖层按钮, Tooltip     |
+| `src/components/git/CollaborationControlPanel.vue` | 大幅修改 | Discard File, 事件处理, Tooltip, ConfirmModal       |
+| `src/components/git/GitStatusIndicator.vue`        | 修改     | 状态显示优化                                        |
+| `src/components/BaseModal.vue`                     | 修改     | 新增 `modalBoxClass` prop                           |
+| `src/components/ConfirmModal.vue`                  | 修改     | 转发 `modalBoxClass` prop                           |
+| `vite.config.ts`                                   | 修改     | Monaco 插件兼容性修复，Veaury (Vue/React) 集成      |
+| `src/utils/github-api.ts`                          | 新增     | GitHub REST API 完整封装 (Fork/PR/Sync/SSH)         |
+| `src/components/git/GitStatusIndicator.vue`        | 修改     | 新增 Ahead/Behind 同步状态显示                      |
+
+### 9.3 E3.2 UI Polish (SubMenu & Popover 优化)
+
+解决模态框（Dialog）与上下文菜单（Popover）的层级与交互冲突：
+
+1.  **BasePopover 重构**：
+    - 新增 `teleportTo` 支持指定挂载目标（解决 Inert 问题）。
+    - 结合 `popover="manual"` (Top Layer) 与 `teleport`，解决 `overflow: hidden` 裁切问题。
+    - 优化 `updatePosition` 逻辑，支持基于视口（Top Layer）的精确绝对定位。
+    - 修复退出动画闪烁（Exit Animation Glitch），使用 `overlay` transition 保持 Top Layer 状态。
+
+2.  **SubMenu 交互优化**：
+    - 自动检测父级 Modal 环境。
+    - 在 Modal 内自动采用 "Teleport to Dialog" 策略，既保持交互性（非 Inert），又突破裁切（Top Layer）。

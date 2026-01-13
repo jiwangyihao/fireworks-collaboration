@@ -785,3 +785,21 @@ export async function listCommits(
     throw new Error(`获取提交列表失败: ${error}`);
   }
 }
+
+// 检查提交是否存在于仓库（使用 HEAD 请求）
+export async function checkCommitExists(
+  owner: string,
+  repo: string,
+  sha: string
+): Promise<boolean> {
+  try {
+    const headers = await getAuthHeaders();
+    const response = await tauriFetch(
+      `${GITHUB_API_BASE}/repos/${owner}/${repo}/commits/${sha}`,
+      { method: "HEAD", headers }
+    );
+    return response.status === 200;
+  } catch {
+    return false;
+  }
+}

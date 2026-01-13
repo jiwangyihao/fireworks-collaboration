@@ -24,10 +24,11 @@ pub use credential::{
     SharedCredentialFactory,
 };
 pub use git::{
-    git_add, git_branch, git_checkout, git_clone, git_commit, git_delete_branch, git_diff,
-    git_fetch, git_get_file_content, git_init, git_list_branches, git_push, git_remote_add,
-    git_remote_branches, git_remote_remove, git_remote_set, git_repo_status, git_reset, git_tag,
-    git_worktree_add, git_worktree_list, git_worktree_remove,
+    git_add, git_apply_patch, git_branch, git_checkout, git_clone, git_commit, git_delete_branch,
+    git_diff, git_discard_file, git_discard_hunk, git_fetch, git_get_commit_diff,
+    git_get_commit_files, git_get_file_content, git_init, git_list_branches, git_log, git_push,
+    git_remote_add, git_remote_branches, git_remote_remove, git_remote_set, git_repo_status,
+    git_reset, git_tag, git_unstage, git_worktree_add, git_worktree_list, git_worktree_remove,
 };
 pub use http::http_fake_request;
 pub use ip_pool::{

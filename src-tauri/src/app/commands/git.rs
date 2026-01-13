@@ -1519,6 +1519,21 @@ pub async fn git_get_file_content(
             .map_err(|e| format!("Failed to read local file '{}': {}", file_path.display(), e));
     }
 
+    // Special case: Read from Index (staging area)
+    if rev_str == "INDEX" {
+        let index = repo
+            .index()
+            .map_err(|e| format!("Failed to get index: {}", e))?;
+        let entry = index
+            .get_path(Path::new(&path), 0)
+            .ok_or_else(|| format!("File '{}' not found in index", path))?;
+        let blob = repo
+            .find_blob(entry.id)
+            .map_err(|e| format!("Failed to get blob from index: {}", e))?;
+        return String::from_utf8(blob.content().to_vec())
+            .map_err(|e| format!("Invalid UTF-8 in index blob: {}", e));
+    }
+
     // Resolve the object (commit, tag, etc.)
     let object = repo
         .revparse_single(rev_str)
@@ -1655,4 +1670,140 @@ mod tests {
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "github.com");
     }
+}
+
+/// Get commit history.
+///
+/// # Parameters
+/// - `dest`: Repository path
+/// - `rev`: Optional revision to start from (default: HEAD)
+/// - `max_count`: Optional maximum number of commits to return
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_log(
+    dest: String,
+    rev: Option<String>,
+    max_count: Option<u32>,
+) -> Result<Vec<crate::core::git::default_impl::log::CommitInfo>, String> {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let path = std::path::Path::new(&dest);
+    let interrupt = Arc::new(AtomicBool::new(false));
+
+    crate::core::git::default_impl::log::git_log(
+        path,
+        rev.as_deref(),
+        max_count,
+        &interrupt,
+        |_| {},
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_get_commit_files(
+    dest: String,
+    hash: String,
+) -> Result<Vec<crate::core::git::default_impl::diff::GitFileChange>, String> {
+    crate::core::git::default_impl::diff::git_commit_files(&dest, &hash).map_err(|e| e.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_get_commit_diff(
+    dest: String,
+    hash: String,
+    path: String,
+) -> Result<String, String> {
+    crate::core::git::default_impl::diff::git_diff_commit(&dest, &hash, &path)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_apply_patch(dest: String, patch: String) -> Result<(), String> {
+    crate::core::git::default_impl::patch::git_apply_patch(&dest, &patch).map_err(|e| e.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_unstage(dest: String, path: String) -> Result<(), String> {
+    crate::core::git::default_impl::patch::git_unstage(&dest, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_discard_hunk(dest: String, patch: String) -> Result<(), String> {
+    crate::core::git::default_impl::patch::git_discard_hunk(&dest, &patch)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_discard_file(dest: String, path: String) -> Result<(), String> {
+    crate::core::git::default_impl::patch::git_discard_file(&dest, &path).map_err(|e| e.to_string())
+}
+
+/// Revert a specific commit.
+///
+/// # Parameters
+/// - `dest`: Repository path
+/// - `commit_hash`: The SHA of the commit to revert
+/// - `auto_commit`: Whether to automatically create the revert commit (true) or just stage changes (false)
+#[tauri::command(rename_all = "camelCase")]
+pub async fn git_revert(
+    dest: String,
+    commit_hash: String,
+    auto_commit: bool,
+    reg: State<'_, TaskRegistryState>,
+    app: tauri::AppHandle<TauriRuntime>,
+) -> Result<String, String> {
+    let (id, token) = reg.create(TaskKind::GitRevert {
+        dest: dest.clone(),
+        commit_hash: commit_hash.clone(),
+        auto_commit,
+    });
+
+    reg.clone().spawn_git_revert_task(
+        Some(AppHandle::from_tauri(app.clone())),
+        id,
+        token,
+        dest,
+        commit_hash,
+        auto_commit,
+    );
+
+    Ok(id.to_string())
+}
+
+/// Add an entry to .gitignore file.
+///
+/// # Parameters
+/// - `repo_path`: Repository path
+/// - `entry`: Entry to add to .gitignore (e.g., "/path/to/file" or "*.log")
+#[tauri::command(rename_all = "camelCase")]
+pub async fn add_to_gitignore(repo_path: String, entry: String) -> Result<String, String> {
+    use std::fs;
+    use std::path::Path;
+
+    let gitignore_path = Path::new(&repo_path).join(".gitignore");
+
+    // Read existing content
+    let mut content = if gitignore_path.exists() {
+        fs::read_to_string(&gitignore_path).map_err(|e| format!("读取 .gitignore 失败: {}", e))?
+    } else {
+        String::new()
+    };
+
+    // Check if entry already exists
+    if content.lines().any(|line| line.trim() == entry.trim()) {
+        return Ok("该条目已存在于 .gitignore 中".to_string());
+    }
+
+    // Append entry
+    if !content.ends_with('\n') && !content.is_empty() {
+        content.push('\n');
+    }
+    content.push_str(&entry);
+    content.push('\n');
+
+    // Write back
+    fs::write(&gitignore_path, content).map_err(|e| format!("写入 .gitignore 失败: {}", e))?;
+
+    Ok(format!("已添加到 .gitignore: {}", entry))
 }

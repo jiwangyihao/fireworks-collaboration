@@ -2,7 +2,11 @@ import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import veauryVitePlugins from "veaury/vite/index.js";
-import monacoEditorPlugin from "vite-plugin-monaco-editor";
+import monacoEditorPluginModule from "vite-plugin-monaco-editor";
+
+// Handle CommonJS/ESM interop - the plugin exports { default: fn }
+const monacoEditorPlugin =
+  (monacoEditorPluginModule as any).default || monacoEditorPluginModule;
 
 const host = process.env.TAURI_DEV_HOST;
 

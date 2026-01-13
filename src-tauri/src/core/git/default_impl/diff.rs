@@ -71,3 +71,184 @@ pub fn git_diff(repo_path: &str, path: Option<String>, staged: bool) -> Result<S
         )
     })
 }
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFileChange {
+    pub path: String,
+    pub status: String, // "modified", "added", "deleted", "renamed"
+}
+
+/// Get files changed in a commit (comparing to parent).
+pub fn git_commit_files(repo_path: &str, hash: &str) -> Result<Vec<GitFileChange>, GitError> {
+    let repo = git2::Repository::open(Path::new(repo_path)).map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to open repo: {}", e),
+        )
+    })?;
+
+    let commit_oid = git2::Oid::from_str(hash).map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Invalid commit hash: {}", e),
+        )
+    })?;
+    let commit = repo.find_commit(commit_oid).map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to find commit: {}", e),
+        )
+    })?;
+
+    let tree = commit.tree().map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to get commit tree: {}", e),
+        )
+    })?;
+
+    let parent_tree = if commit.parent_count() > 0 {
+        let parent = commit.parent(0).map_err(|e| {
+            GitError::new(
+                ErrorCategory::Internal,
+                format!("Failed to get parent: {}", e),
+            )
+        })?;
+        Some(parent.tree().map_err(|e| {
+            GitError::new(
+                ErrorCategory::Internal,
+                format!("Failed to get parent tree: {}", e),
+            )
+        })?)
+    } else {
+        None
+    };
+
+    let diff = repo
+        .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None)
+        .map_err(|e| {
+            GitError::new(
+                ErrorCategory::Internal,
+                format!("Failed to diff tree: {}", e),
+            )
+        })?;
+
+    let mut changes = Vec::new();
+    diff.foreach(
+        &mut |delta, _| {
+            let path = delta.new_file().path().or_else(|| delta.old_file().path());
+            if let Some(p) = path {
+                let status = match delta.status() {
+                    git2::Delta::Added => "added",
+                    git2::Delta::Deleted => "deleted",
+                    git2::Delta::Modified => "modified",
+                    git2::Delta::Renamed => "renamed",
+                    git2::Delta::Copied => "copied",
+                    _ => "unknown",
+                };
+                changes.push(GitFileChange {
+                    path: p.to_string_lossy().to_string(),
+                    status: status.to_string(),
+                });
+            }
+            true
+        },
+        None,
+        None,
+        None,
+    )
+    .map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to iterate diff: {}", e),
+        )
+    })?;
+
+    Ok(changes)
+}
+
+/// Get diff for a specific file in a commit.
+pub fn git_diff_commit(repo_path: &str, hash: &str, path: &str) -> Result<String, GitError> {
+    let repo = git2::Repository::open(Path::new(repo_path)).map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to open repo: {}", e),
+        )
+    })?;
+
+    let commit_oid = git2::Oid::from_str(hash).map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Invalid commit hash: {}", e),
+        )
+    })?;
+    let commit = repo.find_commit(commit_oid).map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to find commit: {}", e),
+        )
+    })?;
+
+    let tree = commit.tree().map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to get commit tree: {}", e),
+        )
+    })?;
+
+    let parent_tree = if commit.parent_count() > 0 {
+        let parent = commit.parent(0).map_err(|e| {
+            GitError::new(
+                ErrorCategory::Internal,
+                format!("Failed to get parent: {}", e),
+            )
+        })?;
+        Some(parent.tree().map_err(|e| {
+            GitError::new(
+                ErrorCategory::Internal,
+                format!("Failed to get parent tree: {}", e),
+            )
+        })?)
+    } else {
+        None
+    };
+
+    let mut opts = git2::DiffOptions::new();
+    opts.pathspec(path);
+
+    let diff = repo
+        .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))
+        .map_err(|e| {
+            GitError::new(
+                ErrorCategory::Internal,
+                format!("Failed to diff tree: {}", e),
+            )
+        })?;
+
+    let mut diff_output = Vec::new();
+    diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
+        let origin = line.origin();
+        match origin {
+            '+' | '-' | ' ' => {
+                diff_output.push(origin as u8);
+            }
+            _ => {}
+        }
+        diff_output.extend_from_slice(line.content());
+        true
+    })
+    .map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Failed to format diff: {}", e),
+        )
+    })?;
+
+    String::from_utf8(diff_output).map_err(|e| {
+        GitError::new(
+            ErrorCategory::Internal,
+            format!("Invalid UTF-8 in diff output: {}", e),
+        )
+    })
+}

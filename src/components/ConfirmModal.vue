@@ -13,6 +13,7 @@ const props = withDefaults(
     cancelText?: string;
     confirmVariant?: "primary" | "error" | "warning";
     modelValue?: boolean;
+    modalBoxClass?: string;
   }>(),
   {
     title: "确认",
@@ -20,6 +21,7 @@ const props = withDefaults(
     cancelText: "取消",
     confirmVariant: "primary",
     modelValue: false,
+    modalBoxClass: "",
   }
 );
 
@@ -42,6 +44,7 @@ function handleConfirm() {
     :confirm-text="confirmText"
     :cancel-text="cancelText"
     :confirm-variant="confirmVariant"
+    :modal-box-class="modalBoxClass"
     @update:model-value="emit('update:modelValue', $event)"
     @confirm="handleConfirm"
     @cancel="emit('cancel')"

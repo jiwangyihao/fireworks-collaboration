@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, onMounted } from "vue";
 import BaseIcon from "@/components/BaseIcon.vue";
 import BaseMenu from "./BaseMenu.vue";
 import BasePopover from "./BasePopover.vue";
@@ -7,9 +7,16 @@ import BasePopover from "./BasePopover.vue";
 interface Props {
   label: string;
   icon?: string;
+  /**
+   * Use modal mode for submenu inside other modals.
+   * This allows the submenu to receive clicks even when inside a modal dialog.
+   */
+  modal?: boolean;
 }
 
-defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  modal: false,
+});
 
 const isOpen = ref(false);
 const triggerRef = ref<HTMLElement | null>(null);
@@ -33,6 +40,19 @@ function handleMouseLeave() {
     isOpen.value = false;
   }, CLOSE_DELAY);
 }
+// SubMenu specific logic to handle nested modal context
+const teleportTarget = ref<string | HTMLElement>("body");
+
+// If we are inside a modal, we must teleport to it to avoid inertness,
+// but we still want to use teleport/popover API to escape overflow.
+onMounted(() => {
+  if (triggerRef.value) {
+    const dialog = triggerRef.value.closest("dialog");
+    if (dialog) {
+      teleportTarget.value = dialog;
+    }
+  }
+});
 </script>
 
 <template>
@@ -59,6 +79,9 @@ function handleMouseLeave() {
       placement="right-center"
       :offset="-4"
       :z-index="100005"
+      :modal="false"
+      :teleport="true"
+      :teleport-to="teleportTarget"
     >
       <!-- Increase Z-index to be above parent menu -->
       <div

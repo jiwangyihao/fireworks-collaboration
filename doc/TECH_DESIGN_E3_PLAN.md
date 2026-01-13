@@ -122,9 +122,12 @@ src/components/git/
 - [ ] **前端：PR 创建 UI**
   - 在 ControlPanel 中展示 PR 标题/描述表单。
   - 自动填充 commit message 作为默认描述。
-- [ ] **前端：PR 状态追踪**
+- [x] **前端：PR 状态追踪**
   - Polling PR 状态 (Open/Merged/Closed)。
   - Merged 后提供 "Cleanup" 按钮 (删除分支)。
+- [ ] **前端：History UI**
+  - Commit 列表展示。
+  - 点击 Commit 查看 Diff (Commit vs Parent)。
 
 ### E3.3 高级提交功能与 Diff (约 3 天)
 

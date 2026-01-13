@@ -16,12 +16,15 @@ pub mod commit;
 pub mod diff;
 pub mod helpers; // made public for test visibility of map_git2_error (i18n classification)
 pub mod init;
+pub mod log;
 pub mod ops; // Made public for GitRunner access
 pub mod opts;
+pub mod patch;
 pub mod push;
 pub mod refname;
 pub mod remote;
 pub mod reset; // Git reset (hard reset for pull operations)
+pub mod revert;
 pub mod tag; // P2.2a: depth/filter/strategyOverride parsing placeholder // Git diff command
 
 use crate::core::git::runner::{Git2Runner, GitRunner};
