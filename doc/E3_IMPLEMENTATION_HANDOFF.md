@@ -14,8 +14,10 @@
 - E3.2 Stage Hunk 增量暂存 ✅
 - E3.2 Extended (Discard/Remote/PR) ✅
 - E3.2 UI Polish (SubMenu/Popover Fixes) ✅
+- E3.3 高级提交功能（AI 辅助、智能 Diff、Token 追踪）✅
+- E3.4 协作面板模块化重构 ✅
 
-**状态**：✅ 已完成（准备进入 E3.3）
+**状态**：✅ 已完成（准备进入 E3.5）
 
 ---
 
@@ -43,13 +45,20 @@
 | `src/components/git/CollaborationControlPanel.vue` | 协作控制面板（VS Code 风格，支持分区暂存列表） |
 | `src/components/git/DiffViewer.vue`                | **[E3.2]** 差异对比器（Stage Hunk 覆盖层按钮） |
 | `src/components/git/GitStatusIndicator.vue`        | 顶部导航栏状态指示器                           |
+| `src/components/git/panel/GitChangesSidebar.vue`   | **[E3.4]** 变更 Tab 侧边栏                     |
+| `src/components/git/panel/GitChangesContent.vue`   | **[E3.4]** 变更 Tab 主内容                     |
+| `src/components/git/panel/GitHistorySidebar.vue`   | **[E3.4]** 历史 Tab 侧边栏                     |
+| `src/components/git/panel/GitHistoryContent.vue`   | **[E3.4]** 历史 Tab 主内容                     |
+| `src/components/git/panel/GitPrSidebar.vue`        | **[E3.4]** PR Tab 侧边栏                       |
+| `src/components/git/panel/GitPrContent.vue`        | **[E3.4]** PR Tab 主内容                       |
 
 ### 2.4 工具与配置
 
-| 文件              | 说明                          |
-| ----------------- | ----------------------------- |
-| `src/utils/ai.ts` | AI 提交信息生成工具（Stub）   |
-| `vite.config.ts`  | Monaco Editor Worker 插件配置 |
+| 文件                           | 说明                                   |
+| ------------------------------ | -------------------------------------- |
+| `src/utils/ai.ts`              | AI 提交信息生成工具                    |
+| `src/utils/commit-location.ts` | **[E3.4]** 智能 GitHub 链接检测 + 缓存 |
+| `vite.config.ts`               | Monaco Editor Worker 插件配置          |
 
 ---
 
@@ -438,3 +447,196 @@ if (props.isStaged) {
 
 - 新增 `@huggingface/transformers`: 用于客户端精准 Token 计数 (Tokenizer 支持)。
 - 新增 `openai`: 官方 API 客户端支持。
+
+---
+
+## 11. E3.4 协作面板模块化重构 (Completed)
+
+> **状态**: 已完成
+> **目标**: 将臃肿的 `CollaborationControlPanel.vue` 拆分为职责单一的子组件，提升可维护性和可扩展性。
+
+### 11.1 架构概述
+
+**重构前**: `CollaborationControlPanel.vue` 单文件包含所有逻辑（~1500 行），难以维护。
+
+**重构后**: 采用 容器/展示组件 模式：
+
+- **容器组件** (`CollaborationControlPanel.vue`): 仅负责协调状态和路由 Tab。
+- **展示组件** (`panel/*.vue`): 每个 Tab 拆分为 Sidebar 和 Content 两部分。
+
+### 11.2 新增组件文件
+
+| 文件                                             | 说明                                  |
+| ------------------------------------------------ | ------------------------------------- |
+| `src/components/git/panel/GitChangesSidebar.vue` | 变更 Tab 侧边栏：文件列表 + 提交表单  |
+| `src/components/git/panel/GitChangesContent.vue` | 变更 Tab 主内容：DiffViewer 包装器    |
+| `src/components/git/panel/GitHistorySidebar.vue` | 历史 Tab 侧边栏：提交列表             |
+| `src/components/git/panel/GitHistoryContent.vue` | 历史 Tab 主内容：提交详情 + 分屏 Diff |
+| `src/components/git/panel/GitPrSidebar.vue`      | PR Tab 侧边栏：PR 创建表单            |
+| `src/components/git/panel/GitPrContent.vue`      | PR Tab 主内容：占位符                 |
+
+### 11.3 Tab 切换策略优化
+
+**问题**: 使用 `v-if` 切换 Tab 导致：
+
+1. Monaco Editor 销毁报错 (`TextModel got disposed before DiffEditorWidget model got reset`)
+2. 表单状态丢失（提交信息、AI 生成结果）
+
+**解决方案**: 改用 `v-show` + 容器包装
+
+```vue
+<!-- CollaborationControlPanel.vue -->
+<div
+  v-show="activeTab === 'changes'"
+  class="flex-1 flex flex-col overflow-hidden"
+>
+  <GitChangesSidebar ... />
+</div>
+<div
+  v-show="activeTab === 'history'"
+  class="flex-1 flex flex-col overflow-hidden"
+>
+  <GitHistorySidebar />
+</div>
+```
+
+**关键点**:
+
+- 每个 Tab 用 `div` 容器包装，`v-show` 应用于容器而非组件本身
+- 容器具有 `flex-1 flex flex-col overflow-hidden` 确保布局正确
+- 组件不再销毁/重建，状态完整保留
+
+### 11.4 Monaco Editor 生命周期修复
+
+**问题**: 即使使用 `v-show`，切换时仍可能触发销毁错误。
+
+**预防性修复** (`DiffViewer.vue`):
+
+```typescript
+// 添加 isEditorMounted ref 控制渲染
+const isEditorMounted = ref(true);
+
+onBeforeUnmount(() => {
+  isEditorMounted.value = false;
+
+  // 先重置 model，再销毁
+  if (diffEditorRef.value) {
+    try {
+      diffEditorRef.value.setModel(null);
+    } catch (e) {}
+  }
+
+  // 清理 scroll listener
+  if (scrollDisposable) {
+    scrollDisposable.dispose();
+    scrollDisposable = null;
+  }
+});
+```
+
+```vue
+<VueMonacoDiffEditor v-if="isEditorMounted" ... />
+```
+
+### 11.5 批量操作功能
+
+在 `GitChangesSidebar.vue` 标题栏新增批量操作按钮：
+
+| 位置       | 操作         | 图标 |
+| ---------- | ------------ | ---- |
+| 暂存的更改 | 取消暂存全部 | `-`  |
+| 更改       | 丢弃全部     | `↻`  |
+| 更改       | 暂存全部     | `+`  |
+
+**关键实现**:
+
+```typescript
+// 必须先收集路径，因为每次 stageFile 后 refresh() 会更新列表
+const stageAll = async () => {
+  const paths = gitStore.unstagedFiles.map((f) => f.path);
+  for (const path of paths) {
+    await gitStore.stageFile(path);
+  }
+  toast.success("已暂存所有更改");
+};
+```
+
+### 11.6 智能 GitHub 链接检测
+
+新增 `src/utils/commit-location.ts` 工具：
+
+```typescript
+export async function getCommitLocation(
+  sha: string,
+  upstreamOwner: string,
+  upstreamRepo: string,
+  upstreamUrl: string,
+  forkOwner: string | null,
+  forkUrl: string | null
+): Promise<CommitLocationResult>;
+```
+
+**检测逻辑**:
+
+1. 检查缓存（避免重复 API 调用）
+2. 检查上游仓库是否包含此提交
+3. 如果不包含，检查 fork 仓库
+4. 都不包含则返回 `not-pushed`
+
+**应用场景**:
+
+- `GitHistorySidebar.vue`: 提交右键 "在 GitHub 上查看"
+- `GitHistoryContent.vue`: 文件右键 "在 GitHub 上查看"
+
+### 11.7 组件通信模式
+
+**Sidebar → Parent**:
+
+```typescript
+// GitChangesSidebar.vue
+const emit = defineEmits<{
+  (e: "select-file", path: string, staged: boolean): void;
+}>();
+```
+
+**Parent → Content**:
+
+```vue
+<!-- CollaborationControlPanel.vue -->
+<GitChangesContent
+  :selected-file="selectedFile"
+  :original-content="originalContent"
+  :modified-content="modifiedContent"
+  @discarded="handleDiscarded"
+/>
+```
+
+### 11.8 AI 功能增强
+
+为提升 AI 生成提交信息的准确性和调试体验，进行了以下增强：
+
+1. **AI 提示词 (Prompt) 优化** (`src/utils/ai.ts`):
+   - **Scope 约束**: 明确要求 Scope 必须为**简短小写英文单词**（如模块名），禁止使用中文。
+   - **上下文增强**: 将变更文件列表 (`{{FILE_LIST}}`) 显式加入 Prompt，辅助 AI 推断 Scope。
+   - **推断指南**: 增加具体的 Scope 推断规则（优先使用子模块或核心目录名）。
+
+2. **Diff 格式增强**:
+   - 解析 Diff 时为每行代码添加行号信息 `[old, new]`，帮助 AI 更准确理解代码变更位置。
+
+3. **调试模式 (Shift+Click)**:
+   - 在 `GitChangesSidebar.vue` 中，**按住 Shift 点击 "AI 生成" 按钮**可触发调试弹窗。
+   - 支持输入自定义**仓库绝对路径**或粘贴 **Diff 内容**（包含 `diff --git` 或换行符），用于测试不同场景下的 AI 生成效果。
+
+### 11.9 文件清单
+
+| 文件                                               | 变更类型 | 说明                                    |
+| -------------------------------------------------- | -------- | --------------------------------------- |
+| `src/components/git/CollaborationControlPanel.vue` | 大幅精简 | 从 ~1500 行减至 ~350 行，仅保留协调逻辑 |
+| `src/components/git/DiffViewer.vue`                | 修改     | 添加 `onBeforeUnmount` 生命周期处理     |
+| `src/components/git/panel/GitChangesSidebar.vue`   | 新增     | 文件列表、提交表单、上下文菜单          |
+| `src/components/git/panel/GitChangesContent.vue`   | 新增     | DiffViewer 包装器                       |
+| `src/components/git/panel/GitHistorySidebar.vue`   | 新增     | 提交列表、智能 GitHub 链接              |
+| `src/components/git/panel/GitHistoryContent.vue`   | 新增     | 提交详情、文件列表、分屏 Diff           |
+| `src/components/git/panel/GitPrSidebar.vue`        | 新增     | PR 表单                                 |
+| `src/components/git/panel/GitPrContent.vue`        | 新增     | 占位符                                  |
+| `src/utils/commit-location.ts`                     | 新增     | 智能提交位置检测 + 缓存                 |

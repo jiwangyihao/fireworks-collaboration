@@ -391,12 +391,13 @@ export const useGitStore = defineStore("git", {
       }
     },
 
-    async generateAiCommitMessage(): Promise<
-      StructuredCommitMessage | undefined
-    > {
+    async generateAiCommitMessage(
+      customRepoPath?: string,
+      customDiff?: string
+    ): Promise<StructuredCommitMessage | undefined> {
       const wsStore = useWorkspaceStore();
-      const root = wsStore.activeRoot;
-      if (!root) return;
+      const root = customRepoPath || wsStore.activeRoot; // Use custom path if provided
+      if (!root && !customDiff) return;
 
       this.aiGenerating = true;
       this.aiGeneratingStatus = "收集 Diff...";
@@ -442,10 +443,18 @@ export const useGitStore = defineStore("git", {
       };
 
       try {
-        const diff = await invoke<string>("git_diff", {
-          dest: root,
-          staged: true,
-        });
+        let diff = customDiff;
+
+        if (!diff) {
+          // If no custom diff text provided, try to fetch from repo (current or custom path)
+          if (!root) throw new Error("No repository path available");
+
+          diff = await invoke<string>("git_diff", {
+            dest: root,
+            staged: true,
+          });
+        }
+
         if (!diff || diff.trim().length === 0) {
           throw new Error("No staged changes to generate commit message for.");
         }
@@ -455,7 +464,7 @@ export const useGitStore = defineStore("git", {
         // Pass worktree path, branch, and onProgress callback for token tracking
         return await generateCommitMessage(
           diff,
-          root,
+          root || "custom-diff-session",
           this.currentBranch || "unknown",
           updateStatus
         );

@@ -5,6 +5,7 @@ import {
   shallowRef,
   watch,
   onMounted,
+  onBeforeUnmount,
   onUnmounted,
   nextTick,
 } from "vue";
@@ -27,6 +28,9 @@ const emit = defineEmits<{
 const gitStore = useGitStore();
 const diffEditorRef = shallowRef<any>(null);
 const containerRef = ref<HTMLElement | null>(null);
+
+// Control editor mounting to prevent TextModel disposed error
+const isEditorMounted = ref(true);
 
 // Store button positions for overlay
 interface OverlayButton {
@@ -701,10 +705,35 @@ watch(
   }
 );
 
-onUnmounted(() => {
+// Before unmount: Reset the DiffEditor model to prevent TextModel disposed error
+// This must happen BEFORE Vue unmounts the component
+onBeforeUnmount(() => {
+  // First, unmount the editor component to prevent the racing condition
+  isEditorMounted.value = false;
+
+  // Reset the editor model before disposal
+  if (diffEditorRef.value) {
+    try {
+      // Set model to null first - this resets the DiffEditorWidget
+      diffEditorRef.value.setModel(null);
+    } catch (e) {
+      // Ignore errors during reset
+    }
+  }
+
+  // Dispose scroll listener
   if (scrollDisposable) {
     scrollDisposable.dispose();
+    scrollDisposable = null;
   }
+
+  // Clear overlay buttons
+  overlayButtons.value = [];
+});
+
+onUnmounted(() => {
+  // Final cleanup - editor should already be reset
+  diffEditorRef.value = null;
 });
 </script>
 
@@ -714,6 +743,7 @@ onUnmounted(() => {
     class="h-full w-full bg-white diff-viewer-container relative"
   >
     <VueMonacoDiffEditor
+      v-if="isEditorMounted"
       :original="originalVal"
       :modified="modifiedVal"
       language="javascript"
@@ -741,8 +771,9 @@ onUnmounted(() => {
             </svg>
           </button>
         </div>
-        <!-- Stage button (right) -->
+        <!-- Stage button (right) - only show for unstaged files -->
         <div
+          v-if="!isStaged"
           class="tooltip tooltip-top z-50 hover:z-51"
           :data-tip="btn.isDeletion ? '暂存此删除' : '暂存此变更'"
         >

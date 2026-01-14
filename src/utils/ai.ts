@@ -265,18 +265,37 @@ export function parseDiff(rawDiff: string): StructuredDiff {
     const hunks: string[] = [];
     let currentHunk = "";
 
+    // Track line numbers for enhanced diff output
+    let oldLineNum = 0;
+    let newLineNum = 0;
+
     for (const line of lines) {
       if (line.startsWith("@@")) {
         if (currentHunk) hunks.push(currentHunk.trim());
         currentHunk = line + "\n";
+
+        // Parse hunk header to get starting line numbers
+        // Format: @@ -oldStart[,oldCount] +newStart[,newCount] @@
+        const hunkMatch = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+        if (hunkMatch) {
+          oldLineNum = parseInt(hunkMatch[1], 10);
+          newLineNum = parseInt(hunkMatch[2], 10);
+        }
       } else if (line.startsWith("+") && !line.startsWith("+++")) {
         additions++;
-        currentHunk += line + "\n";
+        // Addition: show new line number, old is blank
+        currentHunk += `[   , ${String(newLineNum).padStart(3)}] ${line}\n`;
+        newLineNum++;
       } else if (line.startsWith("-") && !line.startsWith("---")) {
         deletions++;
-        currentHunk += line + "\n";
+        // Deletion: show old line number, new is blank
+        currentHunk += `[${String(oldLineNum).padStart(3)},    ] ${line}\n`;
+        oldLineNum++;
       } else if (currentHunk && !line.startsWith("\\")) {
-        currentHunk += line + "\n";
+        // Context line: show both line numbers
+        currentHunk += `[${String(oldLineNum).padStart(3)}, ${String(newLineNum).padStart(3)}] ${line}\n`;
+        oldLineNum++;
+        newLineNum++;
       }
     }
     if (currentHunk) hunks.push(currentHunk.trim());
@@ -526,14 +545,23 @@ const COMMIT_USER_PROMPT_TEMPLATE = `请根据以下 Git Diff 生成一条符合
 
 2. 约束：
    - <type> 必须是以下之一：feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
-   - <scope> 可选但推荐填写（文件名或模块名）
+   - <scope> 必须是一个**简短小写英文单词**（如文件名或模块名），**禁止使用中文**，可不填
    - <主题> 使用中文，祈使语气，不加句号，50字符以内
    - 详细说明使用中文
 
 3. 警告：
    - 如果发现大量仅涉及 import 排序、空白行调整或代码格式化的变更，请将其归类为 style 或 chore，并在详细说明中指出，不要将其误解为功能变更。
+4. Scope 推断指南：
+   - 优先使用变更文件所属的**子模块名**或**核心目录名**作为 scope。
+   - 例如：\`src/components/git/DiffViewer.vue\` -> \`git\` 或 \`ui\`
+   - 例如：\`src/utils/ai.ts\` -> \`utils\` 或 \`ai\`
+   - 例如：\`src-tauri/src/main.rs\` -> \`tauri\` 或 \`backend\`
+   - 如果变更跨越多个模块，可使用 \`core\` 或 \`global\`，或不填。
 
-4. Diff 内容：
+5. 变更文件列表：
+{{FILE_LIST}}
+
+6. Diff 内容：
 {{DIFF}}`;
 
 /**
@@ -606,7 +634,11 @@ export async function generateCommitMessage(
   // console.log("Diff Tokens (calculated):", diffTokens); // Handled in smartProcessDiff
   // console.log("Diff Truncated:", truncated);
 
-  const prompt = COMMIT_USER_PROMPT_TEMPLATE.replace("{{DIFF}}", formattedDiff);
+  const fileList = structuredDiff.files.map((f) => `- ${f.path}`).join("\n");
+  const prompt = COMMIT_USER_PROMPT_TEMPLATE.replace(
+    "{{FILE_LIST}}",
+    fileList
+  ).replace("{{DIFF}}", formattedDiff);
 
   // Estimate total prompt tokens
   const systemTokens = estimateTokens(COMMIT_SYSTEM_PROMPT);
