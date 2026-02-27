@@ -2,11 +2,6 @@ import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import veauryVitePlugins from "veaury/vite/index.js";
-import monacoEditorPluginModule from "vite-plugin-monaco-editor";
-
-// Handle CommonJS/ESM interop - the plugin exports { default: fn }
-const monacoEditorPlugin =
-  (monacoEditorPluginModule as any).default || monacoEditorPluginModule;
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -20,7 +15,8 @@ export default defineConfig(() => {
         type: "vue",
       }),
       tailwindcss(),
-      monacoEditorPlugin({}),
+      // 移除了 vite-plugin-monaco-editor (AMD loader)
+      // 使用 @guolao/vue-monaco-editor 的 CDN/ESM 版本代替
     ],
 
     // 路径别名
