@@ -279,6 +279,8 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   font-size: 12px;
   line-height: 20px;
   border-bottom: 1px solid transparent;
+  background-color: #ffffff;
+  color: #1f2328;
 }
 
 .diff-side {
@@ -296,6 +298,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   padding: 0 8px 0 4px;
   text-align: right;
   color: rgba(31, 35, 40, 0.38);
+  background-color: #ffffff;
   user-select: none;
   cursor: pointer;
   display: flex;
@@ -318,19 +321,36 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   white-space: pre-wrap;
   word-break: break-all;
   overflow-wrap: break-word;
+  color: #1f2328;
 }
 
 .diff-content pre {
-  margin: 0;
-  font-family: inherit;
-  font-size: inherit;
-  line-height: inherit;
-  white-space: pre-wrap;
-  word-break: break-all;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  line-height: inherit !important;
+  white-space: pre-wrap !important;
+  word-break: break-all !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: inherit !important;
+  box-shadow: none !important;
+  overflow: visible !important;
 }
 
 .diff-content code {
-  font-family: inherit;
+  font-family: inherit !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: inherit !important;
+  font-size: inherit !important;
+  line-height: inherit !important;
 }
 
 /* === Hunk 分隔行 === */
