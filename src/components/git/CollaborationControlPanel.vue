@@ -104,7 +104,7 @@ const handleDiscarded = async () => {
   if (selectedFile.value) {
     await nextTick();
     const fileStillExists = allFiles.value.some(
-      (f) => f.path === selectedFile.value
+      (f) => f.path === selectedFile.value,
     );
     if (fileStillExists) {
       await handleSelectFile(selectedFile.value, selectedFileStaged.value);
@@ -243,7 +243,7 @@ const selectedCommitFile = computed(() => {
       </div>
 
       <!-- RIGHT MAIN CONTENT -->
-      <div class="flex-1 flex flex-col bg-white min-w-0">
+      <div class="flex-1 flex flex-col bg-base-200 min-w-0">
         <!-- Toolbar (Shared) -->
         <div
           class="h-9 flex items-center justify-between px-4 border-b border-base-300 bg-base-200"
