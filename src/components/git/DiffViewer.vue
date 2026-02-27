@@ -9,8 +9,19 @@ import {
   onUnmounted,
   nextTick,
 } from "vue";
-import { VueMonacoDiffEditor } from "@guolao/vue-monaco-editor";
+import { DiffEditor } from "monaco-editor-vue3";
 import { useGitStore } from "../../stores/git";
+import {
+  computeLineMapping,
+  type LineMapping,
+} from "../../utils/diff-line-mapper";
+
+interface ILineChange {
+  readonly originalStartLineNumber: number;
+  readonly originalEndLineNumber: number;
+  readonly modifiedStartLineNumber: number;
+  readonly modifiedEndLineNumber: number;
+}
 
 const props = defineProps<{
   original: string;
@@ -23,6 +34,10 @@ const emit = defineEmits<{
   (e: "discarded"): void;
   (e: "staged"): void;
   (e: "unstaged"): void;
+  (
+    e: "comment-lines",
+    range: { startLine: number; endLine: number; side: "LEFT" | "RIGHT" },
+  ): void;
 }>();
 
 const gitStore = useGitStore();
@@ -40,6 +55,17 @@ interface OverlayButton {
   isDeletion: boolean;
 }
 const overlayButtons = ref<OverlayButton[]>([]);
+const lineMapping = shallowRef<LineMapping | null>(null);
+
+const updateLineMapping = () => {
+  if (props.original && props.modified) {
+    lineMapping.value = computeLineMapping(props.original, props.modified);
+  }
+};
+
+watch([() => props.original, () => props.modified], updateLineMapping, {
+  immediate: true,
+});
 
 const OPTIONS = {
   originalEditable: false,
@@ -51,20 +77,19 @@ const OPTIONS = {
   wordWrap: "on",
   theme: "vs", // Light theme (GitHub-like)
   diffWordWrap: "on",
-  glyphMargin: false, // Disable Monaco glyph margin, we'll use custom overlay
+  glyphMargin: true, // Enable Glyph Margin for Plus Widget
   ignoreTrimWhitespace: false, // Show whitespace differences
+  lineNumbersMinChars: 3,
 };
 
 const originalVal = computed(() => props.original);
 const modifiedVal = computed(() => props.modified);
 
-// Check if original/modified content ends with a newline
-// This is crucial for generating correct git patches
 const originalHasTrailingNewline = computed(
-  () => props.original.endsWith("\n") || props.original.endsWith("\r\n")
+  () => props.original.endsWith("\n") || props.original.endsWith("\r\n"),
 );
 const modifiedHasTrailingNewline = computed(
-  () => props.modified.endsWith("\n") || props.modified.endsWith("\r\n")
+  () => props.modified.endsWith("\n") || props.modified.endsWith("\r\n"),
 );
 
 let scrollDisposable: any = null;
@@ -76,16 +101,577 @@ const handleMount = (editor: any) => {
     nextTick(() => updateOverlayButtons());
   });
 
-  // Listen for scroll to update button positions - both editors
   const originalEditor = editor.getOriginalEditor();
   const modifiedEditor = editor.getModifiedEditor();
 
-  originalEditor.onDidScrollChange(() => {
-    updateOverlayButtons();
-  });
-  modifiedEditor.onDidScrollChange(() => {
-    updateOverlayButtons();
-  });
+  // Scroll listeners
+  originalEditor.onDidScrollChange(() => updateOverlayButtons());
+  modifiedEditor.onDidScrollChange(() => updateOverlayButtons());
+
+  // === Shared State for Synchronized Highlighting ===
+  let selectionStart = 0;
+  let selectionEnd = 0;
+  let selectionActive = false;
+  let selectionSide: "LEFT" | "RIGHT" = "RIGHT";
+  const updateCallbacks: (() => void)[] = [];
+
+  const triggerUpdates = () => {
+    updateCallbacks.forEach((cb) => cb());
+  };
+
+  // === Gutter Interaction Logic (GitHub Style) ===
+  const setupGutterInteraction = (
+    targetEditor: any,
+    side: "LEFT" | "RIGHT",
+  ) => {
+    // 1. Plus Widget DOM
+    const plusNode = document.createElement("div");
+    plusNode.className = "gutter-plus-widget";
+    plusNode.innerText = "+";
+    plusNode.style.display = "none";
+    // Adjust position to be in the gutter/glyph margin
+    plusNode.style.marginLeft = "-22px";
+
+    // State
+    let hoveredLine = 0;
+    let isDragging = false;
+    // Shared state (selectionStart, etc.) is defined in handleMount scope
+    let decorations: string[] = [];
+
+    // Helper to verify event ownership
+    const isEventOnEditor = (e: any) => {
+      // Use getDomNode() or getContainerDomNode()
+      const container = targetEditor.getContainerDomNode
+        ? targetEditor.getContainerDomNode()
+        : targetEditor.getDomNode();
+      // Use standard browser event target
+      return container && container.contains(e.event.browserEvent.target);
+    };
+
+    const getWidgetPosition = () => {
+      let targetLine = hoveredLine;
+
+      if (selectionActive) {
+        const activeS = selectionSide;
+        const mapFromOriginal = activeS === "LEFT";
+
+        if (side === activeS) {
+          targetLine = selectionEnd;
+        } else {
+          // Passive side: Try to map
+          const mapped = mapLine(selectionEnd, mapFromOriginal);
+          if (mapped !== null && mapped > 0) {
+            targetLine = mapped;
+          } else {
+            return null; // Hide if cannot map
+          }
+        }
+      } else {
+        if (targetLine <= 0) return null;
+      }
+
+      if (targetLine > 0) {
+        return {
+          position: { lineNumber: targetLine, column: 1 },
+          preference: [0],
+        };
+      }
+      return null;
+    };
+
+    // Widget Definition
+    const plusWidget = {
+      getId: () => `gutter.plus.widget.${side}`,
+      getDomNode: () => plusNode,
+      getPosition: getWidgetPosition,
+    };
+    targetEditor.addContentWidget(plusWidget);
+
+    // 2. Highlight Overlay Helper (Inside Editor Context)
+    const highlightNode = document.createElement("div");
+    highlightNode.className = "custom-overlay-highlight";
+    highlightNode.style.background = "rgba(255, 238, 128, 0.4)";
+    highlightNode.style.pointerEvents = "none";
+    highlightNode.style.display = "none";
+    highlightNode.style.zIndex = "9999";
+    highlightNode.style.position = "absolute"; // Absolute relative to Editor Root (domNode)
+    highlightNode.style.minWidth = "600px";
+
+    // Append to Editor DOM
+    const mountHighlight = () => {
+      const root = targetEditor.getDomNode();
+      if (root) {
+        root.appendChild(highlightNode);
+      }
+    };
+    mountHighlight();
+
+    // List of events to capture/block aggressively
+    const CAPTURE_EVENTS = [
+      "mousedown",
+      "pointerdown",
+      "mouseup",
+      "click",
+      "dblclick",
+      "auxclick",
+    ];
+
+    // Cleanup on dispose
+    if (targetEditor.onDidDispose) {
+      targetEditor.onDidDispose(() => {
+        if (highlightNode.parentNode) {
+          highlightNode.parentNode.removeChild(highlightNode);
+        }
+        const index = updateCallbacks.indexOf(updateVisuals);
+        if (index > -1) {
+          updateCallbacks.splice(index, 1);
+        }
+        if (domNode) {
+          CAPTURE_EVENTS.forEach((evt) => {
+            domNode.removeEventListener(
+              evt,
+              onCaptureMouseDown as EventListener,
+              true,
+            );
+          });
+        }
+      });
+    }
+
+    // Helper: Map Line Number between sides
+    const mapLine = (line: number, fromOriginal: boolean): number | null => {
+      // DEBUG: Trace mapLine logic
+      // console.log(`[DiffViewer Debug] mapLine check: L=${line}, FromOriginal=${fromOriginal}`);
+
+      if (diffEditorRef.value) {
+        const changes = diffEditorRef.value.getLineChanges() || [];
+        // console.log(`[DiffViewer Debug] Changes Count: ${changes.length}`);
+
+        for (const change of changes) {
+          if (fromOriginal) {
+            // console.log(`[DiffViewer Debug] Checking Change: Org[${change.originalStartLineNumber}-${change.originalEndLineNumber}]`);
+            if (
+              line >= change.originalStartLineNumber &&
+              line <= change.originalEndLineNumber
+            ) {
+              // console.log(`[DiffViewer Debug] -> Line IS in Diff (Original). Returning NULL.`);
+              return null;
+            }
+          } else {
+            if (
+              line >= change.modifiedStartLineNumber &&
+              line <= change.modifiedEndLineNumber
+            ) {
+              return null;
+            }
+          }
+        }
+      }
+
+      // 2. Context Mapping
+      if (!lineMapping.value) return null;
+      const map = fromOriginal
+        ? lineMapping.value.originalToModified
+        : lineMapping.value.modifiedToOriginal;
+      const result = map.get(line);
+      // console.log(`[DiffViewer Debug] -> Context Map Result: ${result}`);
+      return result !== undefined ? result : null;
+    };
+
+    // Removed redundant isLineInDiff as mapLine now handles isolation internally.
+
+    const updateVisuals = () => {
+      // 1. Plus Widget Visibility
+      // Pre-calculate position to avoid "Ghost Widget" scrolling issues
+      // If position is null (e.g. passive diff line), we MUST hide the node.
+      const widgetPos = getWidgetPosition();
+
+      if (widgetPos && (selectionActive || (hoveredLine > 0 && !isDragging))) {
+        plusNode.style.display = "flex";
+        try {
+          targetEditor.layoutContentWidget(plusWidget);
+        } catch (e) {}
+      } else {
+        plusNode.style.display = "none";
+      }
+
+      // 2. Highlight Visibility
+      if (selectionActive) {
+        let highlightStart: number | null = null;
+        let highlightEnd: number | null = null;
+
+        const activeStart = selectionStart;
+        const activeEnd = selectionEnd;
+        const activeSideVal = selectionSide;
+
+        if (side === activeSideVal) {
+          // Direct Match
+          highlightStart = activeStart;
+          highlightEnd = activeEnd;
+        } else {
+          // Mapping Needed
+          // Check if the source selection is part of a diff change.
+          // If it IS in a diff, we do NOT want to highlight the other side (User request: L3 != R3)
+          // If it is NOT in a diff (context line), we DO want to sync.
+          const mapFromOriginal = activeSideVal === "LEFT";
+          if (true) {
+            // New logic: mapLine returns null for Diff lines, so 'inDiff' check effectively happens inside.
+            const mappedStart = mapLine(activeStart, mapFromOriginal);
+            const mappedEnd = mapLine(activeEnd, mapFromOriginal);
+
+            // Validate mapped lines to prevent "L1" jump on failure
+            if (mappedStart !== null && mappedStart > 0) {
+              highlightStart = mappedStart;
+              highlightEnd = mappedEnd !== null ? mappedEnd : mappedStart;
+            }
+          }
+        }
+
+        if (highlightStart !== null && highlightStart > 0) {
+          try {
+            const start = highlightStart;
+            const end = highlightEnd || start;
+            const topStart = targetEditor.getTopForLineNumber(start);
+            const scrollTop = targetEditor.getScrollTop();
+            const lineHeight = targetEditor.getOption(66) || 19;
+
+            let lineCount = end - start + 1;
+            if (lineCount < 1) lineCount = 1;
+
+            const height = lineCount * lineHeight;
+
+            const domNode = targetEditor.getDomNode();
+            if (domNode) {
+              if (!highlightNode.parentNode) domNode.appendChild(highlightNode);
+
+              const viewportY = topStart - scrollTop;
+
+              highlightNode.style.top = `${viewportY}px`;
+              highlightNode.style.left = "0px";
+              highlightNode.style.marginLeft = "0px"; // Ensure no margin
+
+              const width = domNode.clientWidth || 800;
+              highlightNode.style.width = `${width}px`;
+
+              highlightNode.style.height = `${height}px`;
+              highlightNode.style.display = "block";
+            }
+
+            const range = {
+              startLineNumber: start,
+              startColumn: 1,
+              endLineNumber: end,
+              endColumn: 1,
+            };
+            decorations = targetEditor.deltaDecorations(decorations, [
+              {
+                range,
+                options: {
+                  isWholeLine: true,
+                  marginClassName: "custom-margin-highlight",
+                },
+              },
+            ]);
+          } catch (e) {
+            console.error("Highlight update failed", e);
+          }
+        } else {
+          highlightNode.style.display = "none";
+          decorations = targetEditor.deltaDecorations(decorations, []);
+        }
+      } else {
+        highlightNode.style.display = "none";
+        decorations = targetEditor.deltaDecorations(decorations, []);
+      }
+    };
+
+    targetEditor.onDidScrollChange(() => updateVisuals());
+    targetEditor.onDidLayoutChange(() => updateVisuals());
+    updateCallbacks.push(updateVisuals);
+
+    // Click Handler (Right Priority)
+    plusNode.onclick = (e) => {
+      e.stopPropagation();
+      const clickedLine = selectionActive
+        ? Math.min(selectionStart, selectionEnd)
+        : hoveredLine;
+      const clickedEndLine = selectionActive
+        ? Math.max(selectionStart, selectionEnd)
+        : hoveredLine;
+
+      let targetSide = "RIGHT";
+      let targetStart = clickedLine;
+      let targetEnd = clickedEndLine;
+
+      const currentSideNorm = side;
+
+      // Logic:
+      // If Context Line (Not in Diff): Always Map to RIGHT (Unified Commenting on Modify)
+      // If Diff Line: Keep Original Side (Left=Deletion/Old, Right=Addition/New)
+      const clickedIsOriginal = currentSideNorm === "LEFT";
+
+      // Attempt to map. If it returns null, it's a Diff line (strict mode).
+      const mappedCheck = mapLine(clickedLine, clickedIsOriginal);
+      const isContextLine = mappedCheck !== null;
+
+      if (isContextLine) {
+        // Context Line -> Map to Right if possible
+        if (clickedIsOriginal) {
+          const mappedStart = mappedCheck; // Reuse result
+          const mappedEnd = mapLine(clickedEndLine, true);
+          if (mappedStart !== null) {
+            targetSide = "RIGHT";
+            targetStart = mappedStart;
+            targetEnd = mappedEnd !== null ? mappedEnd : mappedStart;
+          } else {
+            targetSide = "LEFT";
+          }
+        } else {
+          targetSide = "RIGHT";
+        }
+      } else {
+        // Diff Line -> Keep Side
+        targetSide = currentSideNorm;
+      }
+
+      emit("comment-lines", {
+        startLine: targetStart,
+        endLine: targetEnd,
+        side: targetSide as "LEFT" | "RIGHT",
+      });
+    };
+
+    // Mouse Listeners
+    targetEditor.onMouseMove((e: any) => {
+      if (!isEventOnEditor(e)) return;
+
+      // Logic for dragging updates
+      if (isDragging) {
+        if (e.target && e.target.position) {
+          selectionEnd = e.target.position.lineNumber;
+          selectionActive = true;
+          triggerUpdates();
+        }
+        return;
+      }
+
+      // Check Hover
+      // 2 = LINE_NUMBERS, 3 = GLYPH_MARGIN
+      if ((e.target.type === 2 || e.target.type === 3) && e.target.position) {
+        hoveredLine = e.target.position.lineNumber;
+      } else {
+        // Only clear if not hovering the widget itself
+        if (e.target.element && plusNode.contains(e.target.element)) {
+          // Keep hoveredLine
+        }
+      }
+      updateVisuals();
+    });
+
+    // Native DOM Capture Listener (Pre-Monaco)
+    // We must intercept clicks BEFORE Monaco processes them to prevent sync-scrolling on ViewZones
+    const domNode = targetEditor.getContainerDomNode
+      ? targetEditor.getContainerDomNode()
+      : targetEditor.getDomNode();
+
+    const onCaptureMouseDown = (e: Event) => {
+      if (!diffEditorRef.value) return;
+
+      // 0. Exempt the Plus Button (Allow interaction)
+      // If we are clicking the customized button, let it through.
+      if (e.target && e.target instanceof Node && plusNode.contains(e.target)) {
+        return;
+      }
+
+      const evt = e as MouseEvent;
+      const mouseTarget = targetEditor.getTargetAtClientPoint(
+        evt.clientX,
+        evt.clientY,
+      );
+
+      if (!mouseTarget) return;
+
+      const clickType = mouseTarget.type;
+
+      // 4: GUTTER_VIEW_ZONE, 7: CONTENT_EMPTY, 8: CONTENT_VIEW_ZONE, 12: OVERVIEW_RULER
+      // CRITICAL: Also Block 2 (LINE_NUMBERS) and 3 (GLYPH_MARGIN) to hijack Gutter clicks completely.
+      // This prevents Monaco from sync-scrolling even on "Valid" context lines.
+      if (
+        clickType === 2 ||
+        clickType === 3 ||
+        clickType === 4 ||
+        clickType === 7 ||
+        clickType === 8 ||
+        clickType === 12
+      ) {
+        // console.log(
+        //   `[DiffViewer Debug] BLOCKING Gutter/ViewZone Click (Type ${clickType})`,
+        // );
+        e.stopPropagation();
+        e.preventDefault();
+
+        if (e.type === "mouseup") {
+          isDragging = false;
+          selectionActive = true;
+          triggerUpdates();
+          return;
+        }
+
+        // Feature: Gap Click Activation (Type 4/8)
+        // If clicking a Diff Gap (ViewZone), activate the content on the OTHER side.
+        if (
+          (clickType === 4 || clickType === 8) &&
+          (e.type === "mousedown" || e.type === "pointerdown")
+        ) {
+          const changes: ILineChange[] =
+            diffEditorRef.value.getLineChanges() || [];
+          const clickedLine = mouseTarget.position?.lineNumber || 0;
+
+          const gapChange = changes.find((c: ILineChange) => {
+            if (side === "LEFT") {
+              // Gap on Left = Insertion on Right
+              // Trust ViewZone presence (Type 4/8). If click happened here, map it.
+              // Broaden to Start-1
+              return (
+                clickedLine >= c.originalStartLineNumber - 1 &&
+                clickedLine <= c.originalEndLineNumber + 1
+              );
+            } else {
+              // Gap on Right = Deletion on Left
+              return (
+                clickedLine >= c.modifiedStartLineNumber - 1 &&
+                clickedLine <= c.modifiedEndLineNumber + 1
+              );
+            }
+          });
+
+          if (gapChange) {
+            isDragging = true;
+            selectionActive = true;
+            if (side === "LEFT") {
+              selectionSide = "RIGHT";
+              selectionStart = gapChange.modifiedStartLineNumber;
+              selectionEnd = gapChange.modifiedEndLineNumber;
+            } else {
+              selectionSide = "LEFT";
+              selectionStart = gapChange.originalStartLineNumber;
+              selectionEnd = gapChange.originalStartLineNumber; // Deletions often 1 line, or range
+            }
+            triggerUpdates();
+            return;
+          }
+        }
+
+        // For Gutter Clicks (2/3), we MUST manually trigger the Visual Selection
+        // because we just killed the native event.
+        if (clickType === 2 || clickType === 3) {
+          if (
+            mouseTarget.position &&
+            (e.type === "mousedown" || e.type === "pointerdown")
+          ) {
+            const line = mouseTarget.position.lineNumber;
+            // console.log(
+            //   `[DiffViewer Debug] Manual Selection Triggered for L${line}`,
+            // );
+            isDragging = true;
+            selectionStart = line;
+            selectionEnd = line;
+            selectionActive = true;
+            selectionSide = side;
+            triggerUpdates();
+          }
+        }
+        return;
+      }
+
+      // Check Isloated Lines (Content Text)
+      if (mouseTarget.position) {
+        const line = mouseTarget.position.lineNumber;
+        const currentSideNorm = side;
+        const mapFromOriginal = currentSideNorm === "LEFT";
+        const mapped = mapLine(line, mapFromOriginal);
+
+        if (mapped === null) {
+          // console.log(
+          //   `[DiffViewer Debug] BLOCKING Isolated Line Click (L${line})`,
+          // );
+          e.stopPropagation();
+          e.preventDefault();
+
+          if (e.type === "mouseup") {
+            isDragging = false;
+            selectionActive = true;
+            triggerUpdates();
+            return;
+          }
+
+          // Only trigger updates on "down" events to mimic selection start
+          if (e.type === "mousedown" || e.type === "pointerdown") {
+            isDragging = true;
+            selectionStart = line;
+            selectionEnd = line;
+            selectionActive = true;
+            selectionSide = side;
+            triggerUpdates();
+          }
+          return;
+        }
+      }
+    };
+
+    if (domNode) {
+      // console.log(`[DiffViewer Debug] Attaching Capture Listener to: ${domNode.className}`);
+      CAPTURE_EVENTS.forEach((evt) => {
+        domNode.addEventListener(
+          evt,
+          onCaptureMouseDown as EventListener,
+          true,
+        );
+      });
+    }
+
+    targetEditor.onMouseDown((e: any) => {
+      // Standard Monaco Listener (Bubble Phase)
+      // Used only for valid context lines now, as Capture Phase blocked the rest.
+      if (!isEventOnEditor(e)) return;
+
+      console.log(
+        `[DiffViewer Debug] Standard MouseDown: Type=${e.target.type} | Line=${e.target.position?.lineNumber}`,
+      );
+
+      // Handle Gutter Clicks (Native Line Numbers)
+      if ((e.target.type === 2 || e.target.type === 3) && e.target.position) {
+        isDragging = true;
+        selectionStart = e.target.position.lineNumber;
+        selectionEnd = selectionStart;
+        selectionActive = false;
+        selectionSide = side;
+        triggerUpdates();
+        // Prevent default to stop native selection if desired, or let it happen for Context lines
+        e.event.preventDefault();
+      }
+    });
+
+    targetEditor.onMouseUp(() => {
+      // Just check dragging state, strictly owner check might fail if mouse moved out
+      if (isDragging) {
+        console.log(`[DiffViewer] MouseUp ${side} EndSelection`);
+        isDragging = false;
+        selectionActive = true;
+        triggerUpdates();
+      }
+    });
+
+    targetEditor.onMouseLeave(() => {
+      if (!isDragging) {
+        hoveredLine = 0;
+        updateVisuals();
+      }
+    });
+  };
+
+  setupGutterInteraction(originalEditor, "LEFT");
+  setupGutterInteraction(modifiedEditor, "RIGHT");
 
   // Initial update
   nextTick(() => updateOverlayButtons());
@@ -461,7 +1047,7 @@ const handleUnstageHunk = async (change: any) => {
     prefix: string,
     content: string,
     isLastSource: boolean,
-    isLastDest: boolean
+    isLastDest: boolean,
   ) => {
     const isSourceNoNewline =
       (prefix === " " || prefix === "-") &&
@@ -638,7 +1224,7 @@ const handleDiscardHunk = async (change: any) => {
     prefix: string,
     content: string,
     isLastSource: boolean,
-    isLastDest: boolean
+    isLastDest: boolean,
   ) => {
     const isSourceNoNewline =
       (prefix === " " || prefix === "-") &&
@@ -702,7 +1288,7 @@ watch(
   () => props.path,
   () => {
     nextTick(() => updateOverlayButtons());
-  }
+  },
 );
 
 // Before unmount: Reset the DiffEditor model to prevent TextModel disposed error
@@ -742,14 +1328,14 @@ onUnmounted(() => {
     ref="containerRef"
     class="h-full w-full bg-white diff-viewer-container relative"
   >
-    <VueMonacoDiffEditor
+    <DiffEditor
       v-if="isEditorMounted"
+      :value="modifiedVal"
       :original="originalVal"
-      :modified="modifiedVal"
       language="javascript"
       :options="OPTIONS"
       class="h-full w-full"
-      @mount="handleMount"
+      @editor-did-mount="handleMount"
     />
 
     <!-- Overlay buttons positioned based on Original Editor lines -->
@@ -868,5 +1454,51 @@ onUnmounted(() => {
   filter: brightness(0.85);
   transform: scale(1.15);
   z-index: 51;
+}
+</style>
+
+<style scoped>
+/* Scoped styles mainly, but deep selectors for Monaco internals */
+:deep(.gutter-plus-widget) {
+  width: 16px;
+  height: 16px;
+  background-color: #0969da;
+  color: white;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  font-size: 14px;
+  line-height: 1;
+  font-weight: bold;
+  z-index: 100;
+  transition: transform 0.1s;
+}
+:deep(.gutter-plus-widget:hover) {
+  transform: scale(1.1);
+}
+
+:deep(.monaco-lines-selected) {
+  background-color: rgba(255, 238, 128, 0.4) !important;
+  border: 1px solid #0969da;
+}
+
+:deep(.monaco-lines-selected-gutter) {
+  border-left: 4px solid #0969da;
+  background-color: rgba(9, 105, 218, 0.1);
+}
+
+:deep(.custom-margin-highlight) {
+  background-color: rgba(255, 238, 128, 0.4);
+  border-left: 4px solid #0969da;
+}
+
+:deep(.monaco-editor .margin),
+:deep(.monaco-editor .glyph-margin) {
+  pointer-events: auto !important;
+  cursor: default;
 }
 </style>

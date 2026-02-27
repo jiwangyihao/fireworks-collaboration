@@ -34,13 +34,16 @@ function handleClick(e: MouseEvent) {
       ]"
       @click="handleClick"
     >
-      <div class="flex items-center gap-2">
-        <BaseIcon
-          v-if="icon"
-          :icon="icon"
-          size="sm"
-          :class="{ 'opacity-60': !active, 'text-primary': active }"
-        />
+      <div class="flex items-center gap-2 w-full">
+        <!-- Left Slot (用于头像等自定义左侧内容) -->
+        <slot name="left">
+          <BaseIcon
+            v-if="icon"
+            :icon="icon"
+            size="sm"
+            :class="{ 'opacity-60': !active, 'text-primary': active }"
+          />
+        </slot>
 
         <span class="font-medium flex-1 truncate">
           <slot>{{ label }}</slot>

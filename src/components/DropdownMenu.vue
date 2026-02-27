@@ -17,6 +17,10 @@ interface Props {
   width?: number | "trigger" | "auto";
   offset?: number;
   modal?: boolean; // 启用模态模式，用于在其他模态框内使用
+  // 搜索相关
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  maxHeight?: string | number;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -24,10 +28,14 @@ const props = withDefaults(defineProps<Props>(), {
   width: "auto",
   offset: 4,
   modal: false,
+  searchable: false,
+  searchPlaceholder: "搜索...",
+  maxHeight: "280px",
 });
 
 const emit = defineEmits<{
   (e: "update:isOpen", value: boolean): void;
+  (e: "search", query: string): void;
 }>();
 
 // Map legacy 'position' to BasePopover 'placement'
@@ -62,8 +70,16 @@ const placement = computed((): Placement => {
     :modal="modal"
     @update:is-open="emit('update:isOpen', $event)"
   >
-    <BaseMenu>
+    <BaseMenu
+      :searchable="searchable"
+      :search-placeholder="searchPlaceholder"
+      :max-height="maxHeight"
+      @search="emit('search', $event)"
+    >
       <slot />
+      <template #footer>
+        <slot name="footer" />
+      </template>
     </BaseMenu>
   </BasePopover>
 </template>
