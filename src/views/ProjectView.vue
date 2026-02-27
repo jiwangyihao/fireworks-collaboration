@@ -139,6 +139,14 @@ async function handleCreateWorktree() {
     fromRemote = worktreeForm.value.selectedRemoteBranch;
   }
 
+  // 系统分支保护：禁止以 _ 开头的分支创建 worktree
+  if (branchName.startsWith("_")) {
+    toastStore.error(
+      `分支名 "${branchName}" 以 _ 开头，为系统保留分支，不能创建工作区`
+    );
+    return;
+  }
+
   try {
     const { addWorktree } = await import("../api/tasks");
     const { appDataDir } = await import("@tauri-apps/api/path");
