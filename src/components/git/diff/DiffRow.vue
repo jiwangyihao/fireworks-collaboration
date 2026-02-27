@@ -8,6 +8,7 @@
  */
 import { computed } from "vue";
 import { DiffRowType, type DiffRow } from "./diff-types";
+import { computeInlineDiff, type DiffToken } from "./inline-diff";
 
 const props = defineProps<{
   row: DiffRow;
@@ -50,6 +51,15 @@ const rowClass = computed(() => {
     case DiffRowType.Modified:
       return "diff-row-modified";
   }
+});
+
+/** 为 Modified 行计算行内差异高亮 token */
+const inlineDiff = computed(() => {
+  if (props.row.type !== DiffRowType.Modified) return null;
+  return computeInlineDiff(
+    props.row.beforeData.content,
+    props.row.afterData.content,
+  );
 });
 
 const onGutterMouseDown = (side: "LEFT" | "RIGHT") => {
@@ -215,7 +225,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
     </div>
   </div>
 
-  <!-- Modified 修改行（左删右增对齐显示） -->
+  <!-- Modified 修改行（左删右增对齐显示 + 行内差异高亮） -->
   <div
     v-else-if="row.type === DiffRowType.Modified"
     :class="['diff-row', rowClass, { 'row-selected': isSelected }]"
@@ -241,7 +251,11 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
         </button>
       </div>
       <div class="diff-content deleted-content">
-        <pre><code>{{ row.beforeData.content }}</code></pre>
+        <pre><code><template v-if="inlineDiff"><span
+          v-for="(token, ti) in inlineDiff.beforeTokens"
+          :key="ti"
+          :class="{ 'inline-highlight-del': token.removed }"
+        >{{ token.value }}</span></template><template v-else>{{ row.beforeData.content }}</template></code></pre>
       </div>
     </div>
     <div class="diff-side diff-side-after added-side">
@@ -265,7 +279,11 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
         </button>
       </div>
       <div class="diff-content added-content">
-        <pre><code>{{ row.afterData.content }}</code></pre>
+        <pre><code><template v-if="inlineDiff"><span
+          v-for="(token, ti) in inlineDiff.afterTokens"
+          :key="ti"
+          :class="{ 'inline-highlight-add': token.added }"
+        >{{ token.value }}</span></template><template v-else>{{ row.afterData.content }}</template></code></pre>
       </div>
     </div>
   </div>
@@ -459,6 +477,17 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 .comment-btn:hover {
   transform: translateY(-50%) scale(1.15);
   background-color: #0860c7;
+}
+
+/* === 行内差异高亮（word-level diff） === */
+.inline-highlight-del {
+  background-color: rgba(255, 129, 130, 0.4);
+  border-radius: 2px;
+}
+
+.inline-highlight-add {
+  background-color: rgba(171, 242, 188, 0.5);
+  border-radius: 2px;
 }
 
 /* === 分隔线 === */

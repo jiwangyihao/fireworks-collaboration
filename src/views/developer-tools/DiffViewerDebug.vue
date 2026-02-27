@@ -125,7 +125,7 @@ function generateLargeFile(lineCount: number, prefix: string): string {
   return lines.join("\n");
 }
 
-const scenario4Original = generateLargeFile(200, "original");
+const scenario4Original = generateLargeFile(500, "original");
 const scenario4Modified = (() => {
   const lines = scenario4Original.split("\n");
   // 在第 20 行后插入 5 行
@@ -171,7 +171,7 @@ const scenarios = [
   {
     id: 4,
     name: "大文件",
-    description: "200 行文件的插入/修改/删除（滚动性能测试）",
+    description: "500 行文件的插入/修改/删除（虚拟滚动性能测试）",
     original: scenario4Original,
     modified: scenario4Modified,
   },

@@ -7,6 +7,7 @@
  * 使用纯 HTML <div> 渲染 + CSS 样式实现
  */
 import { ref, computed, watch, onBeforeUnmount } from "vue";
+import { useVirtualizer } from "@tanstack/vue-virtual";
 import { useGitStore } from "../../stores/git";
 import {
   parseDiff,
@@ -63,6 +64,23 @@ const originalHasTrailingNewline = computed(
 const modifiedHasTrailingNewline = computed(
   () => props.modified.endsWith("\n") || props.modified.endsWith("\r\n"),
 );
+
+// === 虚拟滚动 ===
+const VIRTUAL_THRESHOLD = 200; // 行数超过此值则启用虚拟化
+const ROW_HEIGHT = 20; // 每行固定高度（px）
+const useVirtual = computed(() => rows.value.length > VIRTUAL_THRESHOLD);
+
+const rowVirtualizer = useVirtualizer(
+  computed(() => ({
+    count: rows.value.length,
+    getScrollElement: () => scrollContainerRef.value,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 20,
+  })),
+);
+
+const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems());
+const totalVirtualHeight = computed(() => rowVirtualizer.value.getTotalSize());
 
 // === 选择状态 ===
 const selection = ref<IDiffSelection>({
@@ -656,7 +674,38 @@ const handleDiscardClick = (btn: OverlayButton) => {
 
     <!-- Diff 表格 -->
     <div v-else ref="scrollContainerRef" class="diff-scroll-container">
-      <div class="diff-table">
+      <!-- 虚拟滚动模式（大文件） -->
+      <div
+        v-if="useVirtual"
+        class="diff-table"
+        :style="{ height: `${totalVirtualHeight}px`, position: 'relative' }"
+      >
+        <DiffRowComponent
+          v-for="vRow in virtualRows"
+          :key="vRow.index"
+          :row="rows[vRow.index]"
+          :index="vRow.index"
+          :line-number-width="lineNumberWidth"
+          :is-selected="isRowSelected(vRow.index)"
+          :selected-side="selection.side"
+          :is-hovered="hoveredRowIndex === vRow.index"
+          :style="{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: `${vRow.size}px`,
+            transform: `translateY(${vRow.start}px)`,
+          }"
+          @gutter-mousedown="onGutterMouseDown"
+          @gutter-mouseenter="onGutterMouseEnter"
+          @gutter-mouseleave="onGutterMouseLeave"
+          @comment-click="onCommentClick"
+        />
+      </div>
+
+      <!-- 普通渲染模式（小文件） -->
+      <div v-else class="diff-table">
         <DiffRowComponent
           v-for="(row, index) in rows"
           :key="index"

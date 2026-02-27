@@ -135,8 +135,13 @@ export function parseDiff(original: string, modified: string): ParsedDiff {
     };
 
     for (const line of hunk.lines) {
-      const prefix = line[0]; // '+', '-', or ' '
+      const prefix = line[0]; // '+', '-', ' ', or '\'
       const content = line.substring(1);
+
+      // 跳过 '\ No newline at end of file' 元数据标记
+      if (prefix === "\\") {
+        continue;
+      }
 
       if (prefix === "-") {
         pendingDeletes.push({ content, lineNumber: origLine });
