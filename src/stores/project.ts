@@ -60,6 +60,7 @@ export const useProjectStore = defineStore("project", {
 
     // 当前用户
     currentUser: null,
+    currentUserAvatar: null,
   }),
 
   getters: {
@@ -87,14 +88,14 @@ export const useProjectStore = defineStore("project", {
     languagePercentages: (state) => {
       const total = Object.values(state.languages).reduce(
         (sum, val) => sum + val,
-        0
+        0,
       );
       if (total === 0) return {};
       return Object.fromEntries(
         Object.entries(state.languages).map(([lang, bytes]) => [
           lang,
           Math.round((bytes / total) * 1000) / 10, // 保留一位小数
-        ])
+        ]),
       );
     },
 
@@ -126,6 +127,7 @@ export const useProjectStore = defineStore("project", {
         if (token) {
           const userInfo = await getUserInfo(token);
           this.currentUser = userInfo.login;
+          this.currentUserAvatar = userInfo.avatar_url;
         }
       } catch (error) {
         console.error("获取当前用户信息失败:", error);
@@ -140,7 +142,7 @@ export const useProjectStore = defineStore("project", {
       try {
         const repo = await getRepository(
           PROJECT_CONFIG.UPSTREAM_OWNER,
-          PROJECT_CONFIG.UPSTREAM_REPO
+          PROJECT_CONFIG.UPSTREAM_REPO,
         );
         this.upstreamRepo = repo as RepoInfo;
       } catch (error: any) {
@@ -169,7 +171,7 @@ export const useProjectStore = defineStore("project", {
         const result = await checkIfForked(
           PROJECT_CONFIG.UPSTREAM_OWNER,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          this.currentUser
+          this.currentUser,
         );
 
         this.hasFork = result.isForked;
@@ -200,7 +202,7 @@ export const useProjectStore = defineStore("project", {
         const branches = await listBranches(
           this.currentUser,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          { per_page: 30 }
+          { per_page: 30 },
         );
         this.forkBranches = branches;
       } catch (error: any) {
@@ -221,7 +223,7 @@ export const useProjectStore = defineStore("project", {
         const commits = await listCommits(
           this.currentUser,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          { per_page: 5 }
+          { per_page: 5 },
         );
         this.forkCommits = commits;
       } catch (error: any) {
@@ -239,7 +241,7 @@ export const useProjectStore = defineStore("project", {
       try {
         const result = await forkRepository(
           PROJECT_CONFIG.UPSTREAM_OWNER,
-          PROJECT_CONFIG.UPSTREAM_REPO
+          PROJECT_CONFIG.UPSTREAM_REPO,
         );
 
         // Fork完成后重新加载Fork信息
@@ -268,7 +270,7 @@ export const useProjectStore = defineStore("project", {
         await syncFork(
           this.currentUser,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          defaultBranch
+          defaultBranch,
         );
 
         // 重新获取同步状态
@@ -277,7 +279,7 @@ export const useProjectStore = defineStore("project", {
           PROJECT_CONFIG.UPSTREAM_REPO,
           PROJECT_CONFIG.UPSTREAM_OWNER,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          defaultBranch
+          defaultBranch,
         );
 
         if (this.forkRepo) {
@@ -328,7 +330,7 @@ export const useProjectStore = defineStore("project", {
           PROJECT_CONFIG.UPSTREAM_REPO,
           PROJECT_CONFIG.UPSTREAM_OWNER,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          defaultBranch
+          defaultBranch,
         );
 
         // 重新获取同步状态
@@ -337,7 +339,7 @@ export const useProjectStore = defineStore("project", {
           PROJECT_CONFIG.UPSTREAM_REPO,
           PROJECT_CONFIG.UPSTREAM_OWNER,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          defaultBranch
+          defaultBranch,
         );
 
         if (this.forkRepo) {
@@ -363,7 +365,7 @@ export const useProjectStore = defineStore("project", {
         const prs = await listPullRequests(
           PROJECT_CONFIG.UPSTREAM_OWNER,
           PROJECT_CONFIG.UPSTREAM_REPO,
-          { state: "open", per_page: 30 }
+          { state: "open", per_page: 30 },
         );
 
         this.pullRequests = prs as PullRequestInfo[];
@@ -371,7 +373,7 @@ export const useProjectStore = defineStore("project", {
         // 过滤出当前用户创建的PR
         if (this.currentUser) {
           this.myPullRequests = this.pullRequests.filter(
-            (pr) => pr.user.login === this.currentUser
+            (pr) => pr.user.login === this.currentUser,
           );
         }
       } catch (error: any) {
@@ -390,20 +392,20 @@ export const useProjectStore = defineStore("project", {
             listContributors(
               PROJECT_CONFIG.UPSTREAM_OWNER,
               PROJECT_CONFIG.UPSTREAM_REPO,
-              { per_page: 10 }
+              { per_page: 10 },
             ),
             getLanguages(
               PROJECT_CONFIG.UPSTREAM_OWNER,
-              PROJECT_CONFIG.UPSTREAM_REPO
+              PROJECT_CONFIG.UPSTREAM_REPO,
             ),
             getLatestRelease(
               PROJECT_CONFIG.UPSTREAM_OWNER,
-              PROJECT_CONFIG.UPSTREAM_REPO
+              PROJECT_CONFIG.UPSTREAM_REPO,
             ),
             listBranches(
               PROJECT_CONFIG.UPSTREAM_OWNER,
               PROJECT_CONFIG.UPSTREAM_REPO,
-              { per_page: 30 }
+              { per_page: 30 },
             ),
           ]);
 
@@ -542,7 +544,7 @@ export const useProjectStore = defineStore("project", {
           {
             ...data,
             head: headRef,
-          }
+          },
         );
 
         // 刷新PR列表

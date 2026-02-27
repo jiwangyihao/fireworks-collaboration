@@ -237,4 +237,5 @@ export interface ProjectState {
 
   // 当前用户
   currentUser: string | null;
+  currentUserAvatar: string | null;
 }

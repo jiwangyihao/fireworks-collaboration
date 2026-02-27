@@ -36,6 +36,7 @@ export interface ModelConfig {
 export interface AIServiceConfig {
   baseUrl: string;
   apiKey: string;
+  enableThinking: boolean; // 启用思维链推理模式
   models: {
     text: ModelConfig;
     multimodal?: ModelConfig;
@@ -68,6 +69,52 @@ const DEFAULT_MULTIMODAL_MODEL: ModelConfig = {
 class AIService {
   private client: OpenAI | null = null;
   private config: AIServiceConfig | null = null;
+  private currentContext: { worktreePath: string; branch: string } | null =
+    null;
+
+  /**
+   * Set the current context for token tracking.
+   * All AI calls will be recorded under this context until cleared.
+   */
+  setContext(worktreePath: string, branch: string): void {
+    this.currentContext = { worktreePath, branch };
+  }
+
+  /**
+   * Clear the current context.
+   */
+  clearContext(): void {
+    this.currentContext = null;
+  }
+
+  /**
+   * Get the current context.
+   */
+  getContext(): { worktreePath: string; branch: string } | null {
+    return this.currentContext;
+  }
+
+  /**
+   * Record token usage to the current context.
+   */
+  private recordUsage(
+    promptTokens: number,
+    completionTokens: number,
+    modelId: string,
+  ): void {
+    if (this.currentContext) {
+      recordTokenUsage(
+        this.currentContext.worktreePath,
+        this.currentContext.branch,
+        promptTokens,
+        completionTokens,
+        modelId,
+      );
+      console.log(
+        `[AIService] Token usage recorded: ${promptTokens} prompt, ${completionTokens} completion`,
+      );
+    }
+  }
 
   /**
    * Initialize the AI service with configuration from environment.
@@ -80,7 +127,7 @@ class AIService {
 
     if (!baseUrl || !apiKey) {
       throw new Error(
-        "AI configuration missing. Please set VITE_AI_ENDPOINT and VITE_AI_API_KEY in your .env file."
+        "AI configuration missing. Please set VITE_AI_ENDPOINT and VITE_AI_API_KEY in your .env file.",
       );
     }
 
@@ -89,19 +136,23 @@ class AIService {
     const textContextWindow = parseInt(
       import.meta.env.VITE_AI_MAX_CONTEXT ||
         String(DEFAULT_TEXT_MODEL.contextWindow),
-      10
+      10,
     );
 
     const multimodalModelId = import.meta.env.VITE_AI_MULTIMODAL_MODEL;
     const multimodalContextWindow = parseInt(
       import.meta.env.VITE_AI_MULTIMODAL_MAX_CONTEXT ||
         String(DEFAULT_MULTIMODAL_MODEL.contextWindow),
-      10
+      10,
     );
+
+    // Read enableThinking from env (default: false)
+    const enableThinking = import.meta.env.VITE_AI_ENABLE_THINKING === "true";
 
     this.config = {
       baseUrl,
       apiKey,
+      enableThinking,
       models: {
         text: {
           id: textModelId,
@@ -159,11 +210,79 @@ class AIService {
   }
 
   /**
+   * Create a streaming chat completion with automatic token tracking.
+   * Requires context to be set via setContext() before calling.
+   * @throws Error if context is not set
+   */
+  async createStreamingCompletion(
+    options: Omit<OpenAI.ChatCompletionCreateParamsStreaming, "stream">,
+    onProgress?: (status: string) => void,
+  ): Promise<{ content: string; reasoningContent: string }> {
+    // Guard: require context for token tracking
+    if (!this.currentContext) {
+      throw new Error(
+        "[AIService] Context not set. Call aiService.setContext(worktreePath, branch) before using AI features.",
+      );
+    }
+
+    const client = this.getClient();
+    const modelId = options.model;
+    const config = this.getConfig();
+
+    // Build request with optional enable_thinking
+    const stream = await client.chat.completions.create({
+      ...options,
+      stream: true as const,
+      stream_options: { include_usage: true },
+      ...(config.enableThinking && { enable_thinking: true }),
+    });
+
+    let content = "";
+    let reasoningContent = "";
+    let usage: { prompt_tokens: number; completion_tokens: number } | null =
+      null;
+
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta as any;
+
+      // Handle reasoning content (for models like DeepSeek)
+      if (delta?.reasoning_content) {
+        reasoningContent += delta.reasoning_content;
+        const reasoningTokens = Math.ceil(reasoningContent.length / 3);
+        onProgress?.(`思考中: ${reasoningTokens} tokens`);
+      }
+
+      // Handle regular content output
+      if (delta?.content) {
+        content += delta.content;
+        const outputTokens = Math.ceil(content.length / 3);
+        onProgress?.(`输出中: ${outputTokens} tokens`);
+      }
+
+      // Capture usage from final chunk
+      if (chunk.usage) {
+        usage = {
+          prompt_tokens: chunk.usage.prompt_tokens,
+          completion_tokens: chunk.usage.completion_tokens,
+        };
+      }
+    }
+
+    // Auto-record usage if context is set
+    if (usage) {
+      this.recordUsage(usage.prompt_tokens, usage.completion_tokens, modelId);
+    }
+
+    return { content, reasoningContent };
+  }
+
+  /**
    * Reset the service (for testing or config changes).
    */
   reset(): void {
     this.client = null;
     this.config = null;
+    this.currentContext = null;
   }
 }
 
@@ -347,7 +466,7 @@ function generateDiffSummary(files: FileDiff[]): string {
  */
 export function formatDiffForPrompt(
   diff: StructuredDiff,
-  maxTokens: number = 8000
+  maxTokens: number = 8000,
 ): string {
   // 使用估算值进行快速截断（1 token ≈ 4 chars for mixed content）
   const maxLength = maxTokens * 4;
@@ -409,7 +528,7 @@ export function formatDiffForPrompt(
  */
 export async function formatDiffForPromptPrecise(
   diff: StructuredDiff,
-  maxTokens: number = 8000
+  maxTokens: number = 8000,
 ): Promise<{ formatted: string; tokenCount: number; truncated: boolean }> {
   const lines: string[] = [];
   let truncated = false;
@@ -566,20 +685,16 @@ const COMMIT_USER_PROMPT_TEMPLATE = `请根据以下 Git Diff 生成一条符合
 
 /**
  * Generate a commit message using AI based on the provided diff.
+ * Token tracking is automatic when aiService.setContext() is called before invoking this function.
  *
  * @param diff The git diff content
- * @param worktreePath Optional worktree path for token tracking
- * @param branch Optional branch name for token tracking
  * @param onProgress Optional progress callback for UI updates
  * @returns The generated commit message as structured object
  */
 export async function generateCommitMessage(
   diff: string,
-  worktreePath?: string,
-  branch?: string,
-  onProgress?: (status: string) => void
+  onProgress?: (status: string) => void,
 ): Promise<StructuredCommitMessage> {
-  const client = aiService.getClient();
   const model = aiService.getModel("text");
 
   onProgress?.("解析 Diff 结构...");
@@ -592,13 +707,13 @@ export async function generateCommitMessage(
   console.log("Parsed Files:", structuredDiff.files.length);
   console.log(
     "File Paths:",
-    structuredDiff.files.map((f) => f.path)
+    structuredDiff.files.map((f) => f.path),
   );
 
   // Define summarizer for smart diff processing
   const summarizer = async (content: string) => {
     try {
-      const completion = await client.chat.completions.create({
+      const completion = await aiService.getClient().chat.completions.create({
         model: model.id,
         messages: [
           {
@@ -623,7 +738,7 @@ export async function generateCommitMessage(
     structuredDiff,
     model.contextWindow,
     summarizer,
-    onProgress
+    onProgress,
   );
 
   // No need for separate diff calculation/truncation logic as smartProcessDiff handles it
@@ -637,7 +752,7 @@ export async function generateCommitMessage(
   const fileList = structuredDiff.files.map((f) => `- ${f.path}`).join("\n");
   const prompt = COMMIT_USER_PROMPT_TEMPLATE.replace(
     "{{FILE_LIST}}",
-    fileList
+    fileList,
   ).replace("{{DIFF}}", formattedDiff);
 
   // Estimate total prompt tokens
@@ -651,64 +766,20 @@ export async function generateCommitMessage(
   onProgress?.("生成提交信息...");
   const startTime = Date.now();
 
-  // Use streaming API for real-time progress
-  const stream = await client.chat.completions.create({
-    model: model.id,
-    messages: [
-      { role: "system", content: COMMIT_SYSTEM_PROMPT },
-      { role: "user", content: prompt },
-    ],
-    temperature: 0.2,
-    stream: true,
-    stream_options: { include_usage: true }, // Get usage info at the end
-  });
-
-  // Accumulate response content and track tokens for both reasoning and output
-  let content = "";
-  let reasoningContent = "";
-  let usage: { prompt_tokens: number; completion_tokens: number } | null = null;
-
-  for await (const chunk of stream) {
-    // Handle reasoning content (for models like DeepSeek that support it)
-    // The reasoning_content field may be in delta or a custom field
-    const delta = chunk.choices[0]?.delta as any;
-
-    if (delta?.reasoning_content) {
-      reasoningContent += delta.reasoning_content;
-      const reasoningTokens = Math.ceil(reasoningContent.length / 3);
-      onProgress?.(`思考中: ${reasoningTokens} tokens`);
-    }
-
-    // Handle regular content output
-    if (delta?.content) {
-      content += delta.content;
-      const outputTokens = Math.ceil(content.length / 3);
-      onProgress?.(`输出中: ${outputTokens} tokens`);
-    }
-
-    // Capture usage from final chunk
-    if (chunk.usage) {
-      usage = {
-        prompt_tokens: chunk.usage.prompt_tokens,
-        completion_tokens: chunk.usage.completion_tokens,
-      };
-    }
-  }
+  // Use AIService's streaming method with automatic token tracking
+  const { content } = await aiService.createStreamingCompletion(
+    {
+      model: model.id,
+      messages: [
+        { role: "system", content: COMMIT_SYSTEM_PROMPT },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.2,
+    },
+    onProgress,
+  );
 
   console.log("AI Response Time:", Date.now() - startTime, "ms");
-
-  // Track token usage if worktree path provided
-  if (worktreePath && usage) {
-    recordTokenUsage(
-      worktreePath,
-      branch || "unknown",
-      usage.prompt_tokens,
-      usage.completion_tokens,
-      model.id
-    );
-    console.log("Actual Usage:", usage);
-  }
-
   console.groupEnd();
 
   // Clean up markdown code blocks if present
@@ -717,6 +788,99 @@ export async function generateCommitMessage(
     .trim();
 
   return parseCommitMessage(cleaned);
+}
+
+// Generate PR title and body from commits (streaming with auto token tracking)
+export async function generatePrDescription(
+  commits: any[],
+  context?: string,
+  onProgress?: (status: string) => void,
+): Promise<{ title: string; body: string }> {
+  const model = aiService.getModel("text");
+
+  onProgress?.("准备提交记录...");
+
+  const commitMessages = commits
+    .map((c) => {
+      const msg = c.commit.message;
+      const author = c.author?.login || c.commit.author.name;
+      return `- ${author}: ${msg}`;
+    })
+    .join("\n");
+
+  const prompt = `
+你是一个协作编辑 VitePress 文档仓库的开发者，正在创建一个 Pull Request。
+这个仓库通常用于存放大学课程的学习笔记、教程文档等内容。
+
+请根据以下提交记录生成规范的 PR 标题和描述。
+
+## 提交记录
+${commitMessages}
+
+${context ? `## 额外上下文\n${context}\n` : ""}
+
+## 输出格式要求
+
+### 标题格式
+使用以下格式之一：
+- \`docs(课程/章节): 简要描述\` - 文档内容变更
+- \`feat(功能): 简要描述\` - 新功能/新章节
+- \`fix(课程/章节): 简要描述\` - 修正错误
+- \`style: 简要描述\` - 格式调整
+- \`chore: 简要描述\` - 构建/配置相关
+
+### 描述格式
+使用以下 Markdown 结构：
+
+## 变更概述
+（一句话总结本次 PR 的主要目的）
+
+## 变更内容
+（按逻辑分组列出具体变更，使用无序列表）
+
+## 相关章节
+（如有，列出涉及的课程/章节路径）
+
+---
+
+### 注意事项
+1. 第一行是 PR 标题，从第二行开始是描述正文
+2. 使用中文撰写
+3. 不要输出任何额外的解释性文字
+4. 不要使用代码块包裹整个输出
+`;
+
+  try {
+    onProgress?.("生成中...");
+
+    // Use AIService's streaming method with automatic token tracking
+    const { content } = await aiService.createStreamingCompletion(
+      {
+        model: model.id,
+        messages: [{ role: "user", content: prompt }],
+      },
+      onProgress,
+    );
+
+    if (!content) throw new Error("No content generated");
+
+    // Clean up potential markdown code blocks if the model still outputs them
+    const cleaned = content.replace(/^```(markdown)?\n?|\n?```$/g, "").trim();
+
+    // Split title and body
+    const firstLineBreak = cleaned.indexOf("\n");
+    if (firstLineBreak === -1) {
+      return { title: cleaned, body: "" };
+    }
+
+    const title = cleaned.substring(0, firstLineBreak).trim();
+    const body = cleaned.substring(firstLineBreak + 1).trim();
+
+    return { title, body };
+  } catch (error) {
+    console.error("AI PR Generation Failed:", error);
+    throw error;
+  }
 }
 
 // ============================================================================

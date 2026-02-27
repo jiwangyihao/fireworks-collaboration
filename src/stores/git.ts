@@ -2,15 +2,42 @@ import { defineStore } from "pinia";
 import { invoke } from "@tauri-apps/api/core";
 import {
   generateCommitMessage,
+  generatePrDescription,
+  aiService,
   type StructuredCommitMessage,
 } from "../utils/ai";
 
 import { useWorkspaceStore } from "./workspace";
 import {
+  listCollaborators,
+  listLabels,
+  addReviewers,
+  addAssignees,
+  setLabels,
   createPullRequest,
   listPullRequests,
   checkIfForked,
+  findPullRequest,
+  listReviews,
+  listCheckRuns,
+  mergePullRequest,
+  listPullRequestFiles,
+  getPullRequest,
+  compareBranches,
+  listPullRequestTimeline,
+  type PrTimelineEvent,
+  type ReviewThread,
+  createIssueComment,
+  updatePullRequest,
+  updateIssueComment,
+  deleteIssueComment,
+  listReviewComments,
+  updateReviewComment,
+  deleteReviewComment,
+  createReviewComment,
+  createReviewCommentReply,
 } from "../utils/github-api";
+import { useProjectStore } from "./project";
 
 export interface BranchInfo {
   name: string;
@@ -49,9 +76,55 @@ export interface PrInfo {
   id: number;
   number: number;
   title: string;
-  state: "open" | "closed" | "merged";
+  body: string;
+  state: "open" | "closed";
+  merged: boolean;
+  merged_at: string | null;
+  html_url: string;
+  user: { login: string; avatar_url: string };
+  head: { ref: string; sha: string };
+  base: { ref: string };
+  created_at: string;
+  updated_at: string;
+  // PR 元数据 (详情模式)
+  assignees?: { login: string; avatar_url: string }[];
+  labels?: { id: number; name: string; color: string }[];
+  requested_reviewers?: { login: string; avatar_url: string }[];
+  mergeable?: boolean | null;
+  mergeable_state?: string;
+  author_association?: string;
+}
+
+export interface ReviewInfo {
+  id: number;
+  user: { login: string; avatar_url: string };
+  state:
+    | "APPROVED"
+    | "CHANGES_REQUESTED"
+    | "COMMENTED"
+    | "PENDING"
+    | "DISMISSED";
+  body: string;
+  submitted_at: string;
+}
+
+export interface CheckRunInfo {
+  id: number;
+  name: string;
+  status: "queued" | "in_progress" | "completed";
+  conclusion:
+    | "success"
+    | "failure"
+    | "neutral"
+    | "cancelled"
+    | "skipped"
+    | "timed_out"
+    | "action_required"
+    | null;
   html_url: string;
 }
+
+export type PrMode = "none" | "unpushed" | "create" | "detail" | "archived";
 
 export interface CommitInfo {
   hash: string;
@@ -61,6 +134,113 @@ export interface CommitInfo {
   email: string;
   date: string;
   parents: string[];
+}
+
+// Helper: Merge review comments into timeline
+function mergeReviewCommentsIntoTimeline(
+  timeline: any[],
+  reviewComments: any[],
+): any[] {
+  const mergedTimeline = timeline.map((e) => ({ ...e }));
+
+  if (!reviewComments || !Array.isArray(reviewComments)) return mergedTimeline;
+
+  // 1. Index comments and partition into Roots and Replies
+  const repliesByParentId = new Map<number, any[]>();
+  const rootComments: any[] = [];
+
+  for (const c of reviewComments) {
+    if (c.in_reply_to_id) {
+      if (!repliesByParentId.has(c.in_reply_to_id)) {
+        repliesByParentId.set(c.in_reply_to_id, []);
+      }
+      repliesByParentId.get(c.in_reply_to_id)!.push(c);
+    } else {
+      rootComments.push(c);
+    }
+  }
+
+  // Transform helper
+  const transform = (c: any) => ({
+    id: c.id,
+    event: "line-commented",
+    created_at: c.created_at,
+    actor: c.user,
+    body: c.body,
+    path: c.path,
+    diff_hunk: c.diff_hunk,
+    html_url: c.html_url,
+    author_association: c.author_association,
+    in_reply_to_id: c.in_reply_to_id,
+  });
+
+  // Flatten thread helper
+  const getThread = (rootComment: any): any[] => {
+    const thread = [transform(rootComment)];
+    const replies = repliesByParentId.get(rootComment.id) || [];
+    // Sort replies by created_at
+    replies.sort(
+      (a: any, b: any) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+    );
+
+    for (const reply of replies) {
+      thread.push(transform(reply));
+    }
+    return thread;
+  };
+
+  // 2. Group Root Comments by Review ID
+  const rootsByReviewId = new Map<number, any[]>();
+  const orphanRoots: any[] = [];
+
+  for (const root of rootComments) {
+    if (root.pull_request_review_id) {
+      if (!rootsByReviewId.has(root.pull_request_review_id)) {
+        rootsByReviewId.set(root.pull_request_review_id, []);
+      }
+      rootsByReviewId.get(root.pull_request_review_id)!.push(root);
+    } else {
+      orphanRoots.push(root);
+    }
+  }
+
+  // 3. Attach Threads to Reviewed Events
+  for (const event of mergedTimeline) {
+    if (event.event === "reviewed" && rootsByReviewId.has(event.id)) {
+      const roots = rootsByReviewId.get(event.id)!;
+      // CHANGE: Structure as threads instead of flat comments
+      event.threads = roots.map((root) => ({
+        root: getThread(root)[0],
+        replies: getThread(root).slice(1),
+      }));
+      rootsByReviewId.delete(event.id);
+    }
+  }
+
+  // 4. Handle Orphan Roots (and remaining roots whose review event was not found)
+  let finalOrphans = [...orphanRoots];
+  for (const roots of rootsByReviewId.values()) {
+    finalOrphans = finalOrphans.concat(roots);
+  }
+
+  for (const root of finalOrphans) {
+    const thread = getThread(root);
+    const rootEvent = thread[0];
+    // Attach replies to the root event so UI can render them together
+    if (thread.length > 1) {
+      rootEvent.comments = thread.slice(1);
+    }
+    mergedTimeline.push(rootEvent);
+  }
+
+  // Sort by created_at
+  mergedTimeline.sort(
+    (a: any, b: any) =>
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+  );
+
+  return mergedTimeline;
 }
 
 export const useGitStore = defineStore("git", {
@@ -84,6 +264,39 @@ export const useGitStore = defineStore("git", {
     commitFiles: [] as GitFileStatus[],
     loadingCommitFiles: false,
     loadingCommitDiff: false,
+
+    // E3.5: PR Collaboration Mode
+    prMode: "none" as PrMode,
+    linkedPr: null as PrInfo | null,
+    prReviews: [] as ReviewInfo[],
+    prChecks: [] as CheckRunInfo[],
+    prFiles: [] as any[],
+    prTimeline: [] as PrTimelineEvent[],
+    prLoading: false,
+
+    // E3.5: PR Metadata Options
+    collaborators: [] as any[],
+    labels: [] as any[],
+
+    loadingMetadata: false,
+    draftPrMetadata: {
+      reviewers: [] as string[],
+      assignees: [] as string[],
+      labels: [] as string[],
+      title: "",
+      body: "",
+    },
+    aiPrGenerating: false,
+    aiPrGeneratingStatus: "" as string,
+
+    // E3.5: Branch comparison for PR creation
+    branchComparison: null as {
+      ahead_by: number;
+      behind_by: number;
+      commits: any[];
+      files: any[];
+    } | null,
+    loadingComparison: false,
   }),
 
   getters: {
@@ -95,13 +308,13 @@ export const useGitStore = defineStore("git", {
     }),
     stagedFiles: (state) =>
       state.status?.files.filter((f) =>
-        ["staged", "staged_modified"].includes(f.status)
+        ["staged", "staged_modified"].includes(f.status),
       ) || [],
     unstagedFiles: (state) =>
       state.status?.files.filter((f) =>
         ["modified", "staged_modified", "conflicted", "untracked"].includes(
-          f.status
-        )
+          f.status,
+        ),
       ) || [],
   },
 
@@ -109,7 +322,10 @@ export const useGitStore = defineStore("git", {
     async refresh() {
       const wsStore = useWorkspaceStore();
       const root = wsStore.activeRoot;
-      if (!root) return;
+      if (!root) {
+        aiService.clearContext();
+        return;
+      }
 
       this.loading = true;
       try {
@@ -123,8 +339,12 @@ export const useGitStore = defineStore("git", {
           ahead: status.ahead,
           behind: status.behind,
         };
+
+        // Set AI context for automatic token tracking
+        aiService.setContext(root, status.currentBranch || "unknown");
       } catch (e: any) {
         this.error = String(e);
+        aiService.clearContext();
       } finally {
         this.loading = false;
       }
@@ -202,7 +422,7 @@ export const useGitStore = defineStore("git", {
 
     async getFileContent(
       path: string,
-      revision: string = "HEAD"
+      revision: string = "HEAD",
     ): Promise<string> {
       const wsStore = useWorkspaceStore();
       const root = wsStore.activeRoot;
@@ -296,7 +516,17 @@ export const useGitStore = defineStore("git", {
 
       this.loading = true;
       try {
-        await invoke("git_push", { dest: root });
+        // 使用存储的凭证进行推送（设置 upstream tracking）
+        await invoke("git_push", {
+          dest: root,
+          useStoredCredential: true,
+          setUpstream: true, // 设置 upstream 以便 trackingBranch 被正确设置
+        });
+        // 推送后 fetch 更新远程引用
+        await invoke("git_fetch", {
+          repo: "origin",
+          dest: root,
+        });
         await this.refresh();
       } catch (e: any) {
         this.error = String(e);
@@ -313,7 +543,11 @@ export const useGitStore = defineStore("git", {
 
       this.loading = true;
       try {
-        await invoke("git_fetch", { dest: root });
+        // 使用存储的凭证进行获取
+        await invoke("git_fetch", {
+          repo: "origin",
+          dest: root,
+        });
         await this.refresh();
       } catch (e: any) {
         this.error = String(e);
@@ -348,41 +582,349 @@ export const useGitStore = defineStore("git", {
       }
     },
 
-    async checkPrStatus() {
-      const wsStore = useWorkspaceStore();
-      // Need repo info. For simplicity, assume user/repo from git config or workspace metadata
-      // Since we don't have easy access to remote url parsing in frontend, we might rely on naming convention
-      // Or we call `checkIfForked` with known owner/repo.
-      // Limitation: We need to know the UPSTREAM repo to check against.
-      // For now, let's try to list PRs on the origin first.
+    /**
+     * E3.5: 检测当前分支的 PR 上下文
+     * 根据分支关联的 PR 状态设置 prMode
+     */
+    async detectPrContext() {
+      this.prLoading = true;
 
-      // TODO: Proper repo detection needed.
-      // Current workaround: We assume the user is working on their fork of 'jiwangyihao/fireworks-collaboration' or similar.
-      // Ideally, backend should return remote URL.
+      try {
+        const projectStore = useProjectStore();
+        const branch = this.currentBranch;
+
+        if (!branch || branch === "main" || branch === "master") {
+          this.prMode = "none";
+          this.linkedPr = null;
+          return;
+        }
+
+        // 需要 upstream 信息
+        const upstreamOwner = projectStore.upstreamOwner;
+        const upstreamRepo = projectStore.upstreamRepoName;
+        let currentUser = projectStore.currentUser;
+
+        // 如果 currentUser 未加载，尝试初始化
+        if (!currentUser) {
+          await projectStore.initCurrentUser();
+          currentUser = projectStore.currentUser;
+        }
+
+        if (!upstreamOwner || !upstreamRepo || !currentUser) {
+          this.prMode = "create"; // 无法检测，默认显示创建表单
+          return;
+        }
+
+        // 检查分支是否已推送到远端
+        const wsStore = useWorkspaceStore();
+        const root = wsStore.activeRoot;
+        if (!root) {
+          this.prMode = "create";
+          return;
+        }
+
+        // 方法1: 检查 trackingBranch 是否存在
+        const hasTrackingBranch = !!this.status?.trackingBranch;
+
+        // 方法2: 调用 git_remote_branches 检查远程分支是否存在
+        let hasRemoteBranch = false;
+        if (!hasTrackingBranch) {
+          try {
+            const remoteBranches = await invoke<string[]>(
+              "git_remote_branches",
+              {
+                dest: root,
+                remote: "origin",
+              },
+            );
+            hasRemoteBranch = remoteBranches.some(
+              (b) => b === `origin/${branch}` || b.endsWith(`/${branch}`),
+            );
+          } catch (e) {
+            console.error("Failed to get remote branches:", e);
+          }
+        }
+
+        if (!hasTrackingBranch && !hasRemoteBranch) {
+          this.prMode = "unpushed";
+          this.linkedPr = null;
+          return;
+        }
+
+        // 查找当前分支关联的所有 PR（格式: username:branch）
+        const headBranch = `${currentUser}:${branch}`;
+        const result = await findPullRequest(
+          upstreamOwner,
+          upstreamRepo,
+          headBranch,
+          "all",
+        );
+
+        if (result.merged) {
+          // Case 1: 存在已合并的 PR -> 归档模式
+          this.prMode = "archived";
+          this.linkedPr = result.merged;
+        } else if (result.open) {
+          // Case 2: 存在 Open PR -> 详情模式
+          this.prMode = "detail";
+          this.linkedPr = result.open;
+          // 加载详情
+          await this.refreshPrDetail();
+        } else {
+          // Case 3: 无 PR -> 创建模式
+          this.prMode = "create";
+          this.linkedPr = null;
+        }
+      } catch (e) {
+        console.error("Failed to detect PR context:", e);
+        this.prMode = "create"; // 出错时默认创建模式
+      } finally {
+        this.prLoading = false;
+      }
     },
 
-    async createPR(title: string, body: string) {
+    /**
+     * E3.5: 刷新 PR 详情（Reviews、Checks、Files）
+     */
+    async refreshPrDetail() {
+      if (!this.linkedPr) return;
+
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+
+      if (!upstreamOwner || !upstreamRepo) return;
+
+      const pullNumber = this.linkedPr.number;
+
+      try {
+        // 并行加载 Reviews、Checks、Files、Timeline、Review Comments
+        const [
+          reviews,
+          checksResult,
+          files,
+          timeline,
+          prDetail,
+          reviewComments,
+        ] = await Promise.all([
+          listReviews(upstreamOwner, upstreamRepo, pullNumber),
+          listCheckRuns(upstreamOwner, upstreamRepo, this.linkedPr.head.sha),
+          listPullRequestFiles(upstreamOwner, upstreamRepo, pullNumber),
+          listPullRequestTimeline(upstreamOwner, upstreamRepo, pullNumber),
+          getPullRequest(upstreamOwner, upstreamRepo, pullNumber),
+          listReviewComments(upstreamOwner, upstreamRepo, pullNumber),
+        ]);
+
+        this.prReviews = reviews;
+        this.prChecks = checksResult.check_runs || [];
+        this.prFiles = files;
+
+        console.log("DEBUG: Detail - Raw Review Comments:", reviewComments);
+        console.log("DEBUG: Detail - Raw Timeline:", timeline);
+
+        this.prTimeline = mergeReviewCommentsIntoTimeline(
+          timeline,
+          reviewComments,
+        );
+        console.log("DEBUG: Detail - Merged Timeline:", this.prTimeline);
+        // 更新 linkedPr 以获取最新状态
+        this.linkedPr = prDetail;
+
+        // 检查是否已合并（PR 可能在我们查看时被合并）
+        if (prDetail.merged) {
+          this.prMode = "archived";
+        }
+      } catch (e) {
+        console.error("Failed to refresh PR detail:", e);
+      }
+    },
+
+    /**
+     * 轻量级刷新：只刷新 Timeline 和 PR 描述
+     * 用于评论操作后的快速刷新，避免全量请求
+     */
+    async refreshPrTimeline() {
+      if (!this.linkedPr) return;
+
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+
+      if (!upstreamOwner || !upstreamRepo) return;
+
+      const pullNumber = this.linkedPr.number;
+
+      try {
+        // 只刷新 Timeline 和 PR 详情（用于更新 body）
+        const [timeline, prDetail, reviewComments] = await Promise.all([
+          listPullRequestTimeline(upstreamOwner, upstreamRepo, pullNumber),
+          getPullRequest(upstreamOwner, upstreamRepo, pullNumber),
+          listReviewComments(upstreamOwner, upstreamRepo, pullNumber),
+        ]);
+
+        console.log("DEBUG: Raw Review Comments:", reviewComments);
+        console.log("DEBUG: Raw Timeline:", timeline);
+
+        this.prTimeline = mergeReviewCommentsIntoTimeline(
+          timeline,
+          reviewComments,
+        );
+        console.log("DEBUG: Merged Timeline:", this.prTimeline);
+        this.linkedPr = prDetail;
+
+        // 检查是否已合并
+        if (prDetail.merged) {
+          this.prMode = "archived";
+        }
+      } catch (e) {
+        console.error("Failed to refresh PR timeline:", e);
+      }
+    },
+
+    /**
+     * E3.5: 合并 PR
+     */
+    async mergePr(
+      method: "merge" | "squash" | "rebase" = "squash",
+      commitTitle?: string,
+      commitMessage?: string,
+    ) {
+      if (!this.linkedPr) return;
+
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+
+      if (!upstreamOwner || !upstreamRepo) {
+        throw new Error("无法获取仓库信息");
+      }
+
+      this.prLoading = true;
+      try {
+        await mergePullRequest(
+          upstreamOwner,
+          upstreamRepo,
+          this.linkedPr.number,
+          method,
+          commitTitle,
+          commitMessage,
+        );
+        // 合并成功后切换到归档模式
+        this.prMode = "archived";
+        await this.refreshPrDetail();
+      } finally {
+        this.prLoading = false;
+      }
+    },
+
+    /**
+     * E3.5: 创建 PR
+     */
+    async createPR(
+      title: string,
+      body: string,
+      options?: {
+        reviewers?: string[];
+        assignees?: string[];
+        labels?: string[];
+      },
+    ) {
       const wsStore = useWorkspaceStore();
+      const projectStore = useProjectStore();
       const root = wsStore.activeRoot;
       if (!root) return;
 
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+      let currentUser = projectStore.currentUser;
+      const branch = this.currentBranch;
+
+      // 如果 currentUser 未加载，尝试初始化
+      if (!currentUser) {
+        await projectStore.initCurrentUser();
+        currentUser = projectStore.currentUser;
+      }
+
+      if (!upstreamOwner || !upstreamRepo || !currentUser || !branch) {
+        throw new Error("无法获取仓库或用户信息，请确保已登录 GitHub");
+      }
+
       this.loading = true;
       try {
-        // 1. Push first
+        // 1. 先 Push
         await this.push();
 
-        // 2. Detect Repo Info (Mocking for now/Hardcoded fallback or better: fetch from backend)
-        // We really need `git remote get-url origin`.
-        // Let's implement `extract_git_host` equivalent or just parse from `git remote -v` via backend if available
-        // But wait, `git_repo_status` doesn't return remote url.
+        // 2. 创建 PR
+        const pr = await createPullRequest(upstreamOwner, upstreamRepo, {
+          title,
+          body,
+          head: `${currentUser}:${branch}`,
+          base: "main",
+        });
 
-        // TEMPORARY: Hardcode for E3.2 Dev, or add backend command to get remote url.
-        // Assuming we are in the correct repo context.
-        // We will implement a `getRemoteUrl` in backend later.
-        // For now, let's Assume upstream is `jiwangyihao/fireworks-collaboration`.
+        // 3. 应用 metadata (如果有)
+        if (options) {
+          try {
+            const promises = [];
+            if (options.reviewers?.length) {
+              // 过滤掉 PR 作者（不能自己审查自己的 PR）
+              const filteredReviewers = options.reviewers.filter(
+                (r) => r !== currentUser,
+              );
+              if (filteredReviewers.length) {
+                promises.push(
+                  addReviewers(
+                    upstreamOwner,
+                    upstreamRepo,
+                    pr.number,
+                    filteredReviewers,
+                  ),
+                );
+              }
+            }
+            if (options.assignees?.length) {
+              promises.push(
+                addAssignees(
+                  upstreamOwner,
+                  upstreamRepo,
+                  pr.number,
+                  options.assignees,
+                ),
+              );
+            }
+            if (options.labels?.length) {
+              promises.push(
+                setLabels(
+                  upstreamOwner,
+                  upstreamRepo,
+                  pr.number,
+                  options.labels,
+                ),
+              );
+            }
+            await Promise.all(promises);
+          } catch (metaErr) {
+            console.error("创建 PR 成功，但设置元数据失败:", metaErr);
+            // 不抛出错误，因为 PR 已经创建成功
+          }
+        }
 
-        // This part requires `createPullRequest` which takes owner/repo.
-        // We'll leave the actual API call stubbed or requires explicit user input if we can't auto-detect.
+        // 4. 更新状态
+        this.linkedPr = pr;
+        this.prMode = "detail";
+
+        // 重置草稿元数据
+        this.draftPrMetadata = {
+          reviewers: [],
+          assignees: [],
+          labels: [],
+          title: "",
+          body: "",
+        };
+
+        await this.refreshPrDetail();
+
+        return pr;
       } catch (e: any) {
         this.error = String(e);
         throw e;
@@ -391,9 +933,254 @@ export const useGitStore = defineStore("git", {
       }
     },
 
+    /**
+     * E3.5: 获取仓库元数据 (Collaborators, Labels)
+     */
+    async fetchRepoMetadata() {
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+
+      if (!upstreamOwner || !upstreamRepo) return;
+
+      this.loadingMetadata = true;
+      try {
+        const [collaborators, labels] = await Promise.all([
+          listCollaborators(upstreamOwner, upstreamRepo),
+          listLabels(upstreamOwner, upstreamRepo),
+        ]);
+        this.collaborators = collaborators;
+        this.labels = labels;
+      } catch (e) {
+        console.warn("Failed to fetch repo metadata:", e);
+      } finally {
+        this.loadingMetadata = false;
+      }
+    },
+
+    setDraftPrMetadata(metadata: {
+      reviewers?: string[];
+      assignees?: string[];
+      labels?: string[];
+    }) {
+      this.draftPrMetadata = {
+        ...this.draftPrMetadata,
+        ...metadata,
+      };
+    },
+
+    /**
+     * 更新已存在 PR 的元数据 (Reviewers, Assignees, Labels)
+     */
+    async updatePrMetadata(metadata: {
+      reviewers?: string[];
+      assignees?: string[];
+      labels?: string[];
+    }) {
+      if (!this.linkedPr) return;
+
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+      const currentUser = projectStore.currentUser;
+
+      if (!upstreamOwner || !upstreamRepo) return;
+
+      try {
+        const promises = [];
+
+        if (metadata.reviewers !== undefined) {
+          // 过滤掉 PR 作者
+          const filteredReviewers = metadata.reviewers.filter(
+            (r) => r !== currentUser,
+          );
+          if (filteredReviewers.length > 0) {
+            promises.push(
+              addReviewers(
+                upstreamOwner,
+                upstreamRepo,
+                this.linkedPr.number,
+                filteredReviewers,
+              ),
+            );
+          }
+        }
+
+        if (metadata.assignees !== undefined) {
+          promises.push(
+            addAssignees(
+              upstreamOwner,
+              upstreamRepo,
+              this.linkedPr.number,
+              metadata.assignees,
+            ),
+          );
+        }
+
+        if (metadata.labels !== undefined) {
+          promises.push(
+            setLabels(
+              upstreamOwner,
+              upstreamRepo,
+              this.linkedPr.number,
+              metadata.labels,
+            ),
+          );
+        }
+
+        await Promise.all(promises);
+        await this.refreshPrDetail();
+      } catch (error) {
+        console.error("Failed to update PR metadata:", error);
+        throw error;
+      }
+    },
+
+    /**
+     * 发表 PR 评论
+     */
+    async addPrComment(body: string) {
+      if (!this.linkedPr) return;
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+
+      if (!upstreamOwner || !upstreamRepo) return;
+
+      try {
+        await createIssueComment(
+          upstreamOwner,
+          upstreamRepo,
+          this.linkedPr.number,
+          body,
+        );
+        await this.refreshPrTimeline();
+      } catch (error) {
+        console.error("Failed to add comment:", error);
+        throw error;
+      }
+    },
+
+    /**
+     * 关闭 PR
+     */
+    async closePullRequest() {
+      if (!this.linkedPr) return;
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+
+      if (!upstreamOwner || !upstreamRepo) return;
+
+      try {
+        await updatePullRequest(
+          upstreamOwner,
+          upstreamRepo,
+          this.linkedPr.number,
+          { state: "closed" },
+        );
+        await this.refreshPrDetail();
+      } catch (error) {
+        console.error("Failed to close PR:", error);
+        throw error;
+      }
+    },
+
+    /**
+     * E3.5: 获取分支比较（用于 PR 创建时显示提交差异）
+     */
+    async fetchBranchComparison() {
+      const projectStore = useProjectStore();
+      const upstreamOwner = projectStore.upstreamOwner;
+      const upstreamRepo = projectStore.upstreamRepoName;
+      const currentUser = projectStore.currentUser;
+      const branch = this.status?.currentBranch;
+
+      if (!upstreamOwner || !upstreamRepo || !currentUser || !branch) {
+        this.branchComparison = null;
+        return;
+      }
+
+      this.loadingComparison = true;
+      try {
+        const result = await compareBranches(
+          upstreamOwner,
+          upstreamRepo,
+          "main", // base branch
+          `${currentUser}:${branch}`, // head branch
+        );
+        this.branchComparison = result;
+      } catch (e) {
+        console.warn("Failed to fetch branch comparison:", e);
+        this.branchComparison = null;
+      } finally {
+        this.loadingComparison = false;
+      }
+    },
+
+    async generateAiPrDescription(context?: string) {
+      if (!this.branchComparison?.commits.length) return;
+
+      this.aiPrGenerating = true;
+      this.aiPrGeneratingStatus = "准备中...";
+
+      // Debounce logic for status updates (same as commit message generation)
+      let pendingStatus: string | null = null;
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+      const DEBOUNCE_MS = 300;
+
+      const updateStatus = (status: string) => {
+        pendingStatus = status;
+
+        // Streaming mode: bypass debounce for real-time token count updates
+        const isStreamingUpdate =
+          status.includes("输出中:") ||
+          status.includes("思考中:") ||
+          status.includes("tokens");
+
+        if (isStreamingUpdate) {
+          if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+          }
+          this.aiPrGeneratingStatus = status;
+          return;
+        }
+
+        if (!debounceTimer) {
+          this.aiPrGeneratingStatus = status;
+          debounceTimer = setTimeout(() => {
+            if (pendingStatus && pendingStatus !== this.aiPrGeneratingStatus) {
+              this.aiPrGeneratingStatus = pendingStatus;
+            }
+            debounceTimer = null;
+          }, DEBOUNCE_MS);
+        }
+      };
+
+      try {
+        // Context is already set by refresh() - no need to set it here
+        const result = await generatePrDescription(
+          this.branchComparison.commits,
+          context,
+          updateStatus,
+        );
+
+        this.draftPrMetadata.title = result.title;
+        this.draftPrMetadata.body = result.body;
+      } catch (e) {
+        console.error("Failed to generate AI PR description:", e);
+        this.error = "AI 生成失败，请重试";
+      } finally {
+        // Don't clear context here - it's managed by refresh()
+        this.aiPrGenerating = false;
+        this.aiPrGeneratingStatus = "";
+      }
+    },
+
     async generateAiCommitMessage(
       customRepoPath?: string,
-      customDiff?: string
+      customDiff?: string,
     ): Promise<StructuredCommitMessage | undefined> {
       const wsStore = useWorkspaceStore();
       const root = customRepoPath || wsStore.activeRoot; // Use custom path if provided
@@ -461,17 +1248,13 @@ export const useGitStore = defineStore("git", {
 
         updateStatus("解析 Diff 结构...");
 
-        // Pass worktree path, branch, and onProgress callback for token tracking
-        return await generateCommitMessage(
-          diff,
-          root || "custom-diff-session",
-          this.currentBranch || "unknown",
-          updateStatus
-        );
+        // Context is already set by refresh() - no need to set it here
+        return await generateCommitMessage(diff, updateStatus);
       } catch (e: any) {
         this.error = String(e);
         throw e;
       } finally {
+        // Don't clear context here - it's managed by refresh()
         this.aiGenerating = false;
         this.aiGeneratingStatus = "";
       }
@@ -503,7 +1286,7 @@ export const useGitStore = defineStore("git", {
 
       this.refresh();
       if (tab === "pr") {
-        this.checkPrStatus();
+        this.detectPrContext();
       } else if (tab === "history") {
         this.loadHistory();
       }
@@ -511,6 +1294,154 @@ export const useGitStore = defineStore("git", {
 
     closePanel() {
       this.isPanelOpen = false;
+    },
+
+    async updatePrComment(commentId: number, body: string) {
+      const projectStore = useProjectStore();
+      const owner = projectStore.upstreamOwner;
+      const repo = projectStore.upstreamRepoName;
+      if (!owner || !repo) throw new Error("GitHub repository not configured");
+
+      this.loading = true;
+      try {
+        await updateIssueComment(owner, repo, commentId, body);
+        await this.refreshPrTimeline(); // 轻量级刷新
+      } catch (e: any) {
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async deletePrComment(commentId: number) {
+      const projectStore = useProjectStore();
+      const owner = projectStore.upstreamOwner;
+      const repo = projectStore.upstreamRepoName;
+      if (!owner || !repo) throw new Error("GitHub repository not configured");
+
+      this.loading = true;
+      try {
+        await deleteIssueComment(owner, repo, commentId);
+        await this.refreshPrTimeline(); // 轻量级刷新
+      } catch (e: any) {
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async updateReviewCommentAction(commentId: number, body: string) {
+      const projectStore = useProjectStore();
+      const owner = projectStore.upstreamOwner;
+      const repo = projectStore.upstreamRepoName;
+      if (!owner || !repo) throw new Error("GitHub repository not configured");
+
+      this.loading = true;
+      try {
+        await updateReviewComment(owner, repo, commentId, body);
+        await this.refreshPrTimeline(); // 轻量级刷新
+      } catch (e: any) {
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async deleteReviewCommentAction(commentId: number) {
+      const projectStore = useProjectStore();
+      const owner = projectStore.upstreamOwner;
+      const repo = projectStore.upstreamRepoName;
+      if (!owner || !repo) throw new Error("GitHub repository not configured");
+
+      this.loading = true;
+      try {
+        await deleteReviewComment(owner, repo, commentId);
+        await this.refreshPrTimeline(); // 轻量级刷新
+      } catch (e: any) {
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async createPrReviewCommentAction(
+      path: string,
+      body: string,
+      line?: number,
+      startLine?: number,
+      side: "LEFT" | "RIGHT" = "RIGHT",
+    ) {
+      const projectStore = useProjectStore();
+      const owner = projectStore.upstreamOwner;
+      const repo = projectStore.upstreamRepoName;
+      if (!owner || !repo || !this.linkedPr?.number)
+        throw new Error("GitHub repository or PR not found");
+
+      if (!this.linkedPr.head?.sha) {
+        throw new Error("Cannot determine PR head commit SHA");
+      }
+
+      this.loading = true;
+      try {
+        await createReviewComment(
+          owner,
+          repo,
+          this.linkedPr.number,
+          body,
+          path,
+          this.linkedPr.head.sha,
+          line,
+          startLine,
+          side,
+        );
+        await this.refreshPrTimeline(); // 轻量级刷新
+      } catch (e: any) {
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async replyReviewCommentAction(inReplyTo: number, body: string) {
+      const projectStore = useProjectStore();
+      const owner = projectStore.upstreamOwner;
+      const repo = projectStore.upstreamRepoName;
+      if (!owner || !repo || !this.linkedPr?.number)
+        throw new Error("GitHub repository or PR not found");
+
+      this.loading = true;
+      try {
+        await createReviewCommentReply(
+          owner,
+          repo,
+          this.linkedPr.number,
+          body,
+          inReplyTo,
+        );
+        await this.refreshPrTimeline(); // 轻量级刷新
+      } catch (e: any) {
+        throw e;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async updatePrDescription(body: string) {
+      const projectStore = useProjectStore();
+      const owner = projectStore.upstreamOwner;
+      const repo = projectStore.upstreamRepoName;
+      if (!owner || !repo || !this.linkedPr?.number)
+        throw new Error("GitHub repository or PR not found");
+
+      this.loading = true;
+      try {
+        await updatePullRequest(owner, repo, this.linkedPr.number, { body });
+        await this.refreshPrTimeline(); // 轻量级刷新
+      } catch (e: any) {
+        throw e;
+      } finally {
+        this.loading = false;
+      }
     },
   },
 });
