@@ -218,9 +218,13 @@ const handleCommentLines = (range: {
   startLine: number;
   endLine: number;
   side: "LEFT" | "RIGHT";
+  startSide?: "LEFT" | "RIGHT";
 }) => {
+  const startSideLabel = (range.startSide || range.side) === "LEFT" ? "L" : "R";
+  const endSideLabel = range.side === "LEFT" ? "L" : "R";
+
   addLog(
-    `💬 comment-lines: ${range.side === "LEFT" ? "L" : "R"}${range.startLine}-${range.side === "LEFT" ? "L" : "R"}${range.endLine}`,
+    `💬 comment-lines: ${startSideLabel}${range.startLine} - ${endSideLabel}${range.endLine}`,
   );
 };
 </script>

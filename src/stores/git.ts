@@ -1370,6 +1370,7 @@ export const useGitStore = defineStore("git", {
       line?: number,
       startLine?: number,
       side: "LEFT" | "RIGHT" = "RIGHT",
+      startSide?: "LEFT" | "RIGHT",
     ) {
       const projectStore = useProjectStore();
       const owner = projectStore.upstreamOwner;
@@ -1393,6 +1394,7 @@ export const useGitStore = defineStore("git", {
           line,
           startLine,
           side,
+          startSide,
         );
         await this.refreshPrTimeline(); // 轻量级刷新
       } catch (e: any) {

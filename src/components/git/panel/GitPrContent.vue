@@ -70,6 +70,7 @@ const diffCommentLines = ref<{
   startLine: number;
   endLine: number;
   side?: "LEFT" | "RIGHT";
+  startSide?: "LEFT" | "RIGHT";
 } | null>(null);
 
 // Computed
@@ -184,6 +185,7 @@ const handleAddFileComment = async () => {
         diffCommentLines.value.endLine, // line (end)
         diffCommentLines.value.startLine, // start_line
         diffCommentLines.value.side || "RIGHT",
+        diffCommentLines.value.startSide, // start_side
       );
     } else {
       // File-level Comment (subject_type: file)
@@ -215,6 +217,7 @@ const handleDiffComment = (range: {
   startLine: number;
   endLine: number;
   side?: "LEFT" | "RIGHT";
+  startSide?: "LEFT" | "RIGHT";
 }) => {
   diffCommentLines.value = range;
   fileCommentVisible.value = true;

@@ -42,7 +42,12 @@ const emit = defineEmits<{
   (e: "unstaged"): void;
   (
     e: "comment-lines",
-    range: { startLine: number; endLine: number; side: "LEFT" | "RIGHT" },
+    range: {
+      startLine: number;
+      endLine: number;
+      side: "LEFT" | "RIGHT";
+      startSide?: "LEFT" | "RIGHT";
+    },
   ): void;
 }>();
 
@@ -420,7 +425,22 @@ const getRowLineNumber = (
   return null;
 };
 
-const onCommentClick = (index: number, side: "LEFT" | "RIGHT") => {
+const getRowCanonicalLineAndSide = (
+  row: DiffRow,
+): { line: number; side: "LEFT" | "RIGHT" } | null => {
+  if (row.type === DiffRowType.Added) {
+    return { line: row.data.lineNumber, side: "RIGHT" };
+  } else if (row.type === DiffRowType.Deleted) {
+    return { line: row.data.lineNumber, side: "LEFT" };
+  } else if (row.type === DiffRowType.Modified) {
+    return { line: row.beforeData.lineNumber, side: "LEFT" };
+  } else if (row.type === DiffRowType.Context) {
+    return { line: row.beforeLineNumber, side: "LEFT" };
+  }
+  return null;
+};
+
+const onCommentClick = (index: number, _: "LEFT" | "RIGHT") => {
   // 如果有选区且此行在选区范围内，使用整个选区的范围
   if (selection.value.active) {
     const selStart = Math.min(
@@ -433,18 +453,23 @@ const onCommentClick = (index: number, side: "LEFT" | "RIGHT") => {
     );
 
     if (index >= selStart && index <= selEnd) {
-      // 因为允许跨左右选择整块，统一使用操作按钮所在的 side 计算行号
-      const effectiveSide = side;
       let startLine: number | null = null;
+      let startSide: "LEFT" | "RIGHT" | null = null;
       let endLine: number | null = null;
+      let endSide: "LEFT" | "RIGHT" | null = null;
 
+      // 遍历选区中的所有的行，由于我们想要记录最开始行的CanonicalSide和最后一行的CanonicalSide
       for (let i = selStart; i <= selEnd; i++) {
         const row = rows.value[i];
         if (!row) continue;
-        const ln = getRowLineNumber(row, effectiveSide);
-        if (ln !== null) {
-          if (startLine === null || ln < startLine) startLine = ln;
-          if (endLine === null || ln > endLine) endLine = ln;
+        const res = getRowCanonicalLineAndSide(row);
+        if (res !== null) {
+          if (startLine === null) {
+            startLine = res.line;
+            startSide = res.side;
+          }
+          endLine = res.line;
+          endSide = res.side;
         }
       }
 
@@ -452,7 +477,8 @@ const onCommentClick = (index: number, side: "LEFT" | "RIGHT") => {
         emit("comment-lines", {
           startLine,
           endLine,
-          side: effectiveSide,
+          side: endSide!,
+          startSide: startSide!,
         });
         return;
       }
@@ -462,13 +488,14 @@ const onCommentClick = (index: number, side: "LEFT" | "RIGHT") => {
   // 无选区或点击不在选区内，使用单行
   const row = rows.value[index];
   if (!row) return;
-  const lineNumber = getRowLineNumber(row, side);
-  if (lineNumber === null) return;
+  const res = getRowCanonicalLineAndSide(row);
+  if (res === null) return;
 
   emit("comment-lines", {
-    startLine: lineNumber,
-    endLine: lineNumber,
-    side,
+    startLine: res.line,
+    endLine: res.line,
+    side: res.side,
+    startSide: res.side,
   });
 };
 

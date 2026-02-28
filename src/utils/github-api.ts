@@ -1057,6 +1057,7 @@ export async function createReviewComment(
   line?: number,
   startLine?: number,
   side: "LEFT" | "RIGHT" = "RIGHT",
+  startSide?: "LEFT" | "RIGHT",
 ) {
   try {
     const headers = await getAuthHeaders();
@@ -1069,10 +1070,18 @@ export async function createReviewComment(
 
     if (line !== undefined && line > 0) {
       payload.line = line;
+      // The side for the *end* line of the comment
       payload.side = side;
-      if (startLine && startLine < line) {
+
+      const isMultiline =
+        startLine !== undefined &&
+        startLine > 0 &&
+        (startLine !== line || startSide !== side);
+
+      if (isMultiline) {
         payload.start_line = startLine;
-        payload.start_side = side;
+        // The side for the *start* line of the comment
+        payload.start_side = startSide || side;
       }
     } else {
       // File-level comment
