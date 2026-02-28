@@ -119,8 +119,8 @@ const onDiscardHunkClick = () => {
 
 /** 右侧 gutter 的动态宽度样式（仅需容纳行号） */
 const rightGutterStyle = computed(() => ({
-  width: `calc(${props.lineNumberWidth}ch + 16px)`,
-  minWidth: `calc(${props.lineNumberWidth}ch + 16px)`,
+  width: `calc(${props.lineNumberWidth}ch + 8px)`,
+  minWidth: `calc(${props.lineNumberWidth}ch + 8px)`,
 }));
 </script>
 

@@ -170,7 +170,7 @@ export function parseDiff(original: string, modified: string): ParsedDiff {
     modified,
     "",
     "",
-    { context: 3 },
+    { context: Infinity },
   );
 
   const rows: DiffRow[] = [];
