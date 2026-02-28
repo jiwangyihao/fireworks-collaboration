@@ -48,11 +48,31 @@ const parsedDiff = computed<ParsedDiff>(() => {
   return parseDiff(props.original, props.modified);
 });
 
-const rows = computed(() => parsedDiff.value.rows);
+// rows 用 ref 管理（支持折叠展开）
+const rows = ref<DiffRow[]>([]);
+watch(
+  () => parsedDiff.value,
+  (newParsed) => {
+    rows.value = [...newParsed.rows];
+  },
+  { immediate: true },
+);
+
 const changes = computed(() => parsedDiff.value.changes);
 const lineNumberWidth = computed(() =>
   getLineNumberWidth(parsedDiff.value.maxLineNumber),
 );
+
+/** 展开折叠的上下文区域 */
+const expandFold = (index: number) => {
+  const row = rows.value[index];
+  if (row.type !== DiffRowType.FoldedContext) return;
+
+  // 用原始的上下文行替换折叠行
+  const newRows = [...rows.value];
+  newRows.splice(index, 1, ...row.foldedRows);
+  rows.value = newRows;
+};
 
 // === 原始文本和修改文本的行数组（用于 patch 生成） ===
 const originalLines = computed(() => props.original.split("\n"));
@@ -1003,6 +1023,7 @@ const handleSelectionDiscard = () => {
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
           @comment-click="onCommentClick"
+          @expand-fold="expandFold"
         />
       </div>
 
@@ -1023,6 +1044,7 @@ const handleSelectionDiscard = () => {
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
           @comment-click="onCommentClick"
+          @expand-fold="expandFold"
         />
       </div>
 

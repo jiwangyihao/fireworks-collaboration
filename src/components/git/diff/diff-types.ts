@@ -16,6 +16,8 @@ export enum DiffRowType {
   Deleted = "Deleted",
   /** 修改行（左右两侧都有内容但不同，side-by-side 对齐显示） */
   Modified = "Modified",
+  /** 折叠的上下文行（可展开） */
+  FoldedContext = "FoldedContext",
 }
 
 /** 单侧行数据 */
@@ -63,13 +65,27 @@ export interface IDiffRowModified {
   afterData: IDiffLineData;
 }
 
+/** 折叠的上下文区域 */
+export interface IDiffRowFoldedContext {
+  type: DiffRowType.FoldedContext;
+  /** 折叠的行数 */
+  foldedCount: number;
+  /** 折叠区域对应的左侧起始行号 */
+  beforeStartLine: number;
+  /** 折叠区域对应的右侧起始行号 */
+  afterStartLine: number;
+  /** 被折叠的原始行（用于展开） */
+  foldedRows: IDiffRowContext[];
+}
+
 /** 联合类型 */
 export type DiffRow =
   | IDiffRowContext
   | IDiffRowHunk
   | IDiffRowAdded
   | IDiffRowDeleted
-  | IDiffRowModified;
+  | IDiffRowModified
+  | IDiffRowFoldedContext;
 
 /** 选择状态 */
 export interface IDiffSelection {

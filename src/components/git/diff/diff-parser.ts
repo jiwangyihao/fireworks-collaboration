@@ -18,6 +18,7 @@ import {
   type IDiffRowAdded,
   type IDiffRowDeleted,
   type IDiffRowModified,
+  type IDiffRowFoldedContext,
   type IChangeRange,
 } from "./diff-types";
 
@@ -175,7 +176,72 @@ export function parseDiff(original: string, modified: string): ParsedDiff {
     lastModLine = modLine - 1;
   }
 
-  return { rows, changes, maxLineNumber };
+  return { rows: foldContextRows(rows), changes, maxLineNumber };
+}
+
+/** 连续上下文行折叠阈值：超过此数量将折叠中间部分 */
+const FOLD_THRESHOLD = 8;
+/** 折叠时上下各保留的行数 */
+const FOLD_MARGIN = 3;
+
+/**
+ * 将连续超过 FOLD_THRESHOLD 行的上下文行折叠，上下各保留 FOLD_MARGIN 行
+ */
+function foldContextRows(rows: DiffRow[]): DiffRow[] {
+  const result: DiffRow[] = [];
+  let contextBuffer: IDiffRowContext[] = [];
+
+  const flushBuffer = () => {
+    if (contextBuffer.length <= FOLD_THRESHOLD) {
+      // 不超过阈值，直接保留
+      result.push(...contextBuffer);
+    } else {
+      // 保留前 FOLD_MARGIN 行
+      for (let i = 0; i < FOLD_MARGIN; i++) {
+        result.push(contextBuffer[i]);
+      }
+      // 折叠中间行
+      const foldedRows = contextBuffer.slice(
+        FOLD_MARGIN,
+        contextBuffer.length - FOLD_MARGIN,
+      );
+      const foldedRow: IDiffRowFoldedContext = {
+        type: DiffRowType.FoldedContext,
+        foldedCount: foldedRows.length,
+        beforeStartLine: foldedRows[0].beforeLineNumber,
+        afterStartLine: foldedRows[0].afterLineNumber,
+        foldedRows,
+      };
+      result.push(foldedRow);
+      // 保留后 FOLD_MARGIN 行
+      for (
+        let i = contextBuffer.length - FOLD_MARGIN;
+        i < contextBuffer.length;
+        i++
+      ) {
+        result.push(contextBuffer[i]);
+      }
+    }
+    contextBuffer = [];
+  };
+
+  for (const row of rows) {
+    if (row.type === DiffRowType.Context) {
+      contextBuffer.push(row);
+    } else {
+      if (contextBuffer.length > 0) {
+        flushBuffer();
+      }
+      result.push(row);
+    }
+  }
+
+  // 最后一批上下文
+  if (contextBuffer.length > 0) {
+    flushBuffer();
+  }
+
+  return result;
 }
 
 /**

@@ -33,6 +33,7 @@ const emit = defineEmits<{
   (e: "gutter-mouseenter", index: number): void;
   (e: "gutter-mouseleave", index: number): void;
   (e: "comment-click", index: number, side: "LEFT" | "RIGHT"): void;
+  (e: "expand-fold", index: number): void;
 }>();
 
 /** 行号格式化，右对齐补空格 */
@@ -319,6 +320,31 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
           :key="ti"
           :class="{ 'inline-highlight-add': token.added }"
         >{{ token.value }}</span></template><template v-else>{{ row.afterData.content }}</template></code></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- FoldedContext 折叠的上下文区域 -->
+  <div
+    v-else-if="row.type === DiffRowType.FoldedContext"
+    class="diff-row diff-row-folded"
+  >
+    <div class="diff-side diff-side-before folded-side">
+      <div class="diff-gutter folded-gutter">⋯</div>
+      <div
+        class="diff-content folded-content"
+        @click="emit('expand-fold', index)"
+      >
+        <span class="folded-label">↕ 展开 {{ row.foldedCount }} 行</span>
+      </div>
+    </div>
+    <div class="diff-side diff-side-after folded-side">
+      <div class="diff-gutter folded-gutter">⋯</div>
+      <div
+        class="diff-content folded-content"
+        @click="emit('expand-fold', index)"
+      >
+        <span class="folded-label">↕ 展开 {{ row.foldedCount }} 行</span>
       </div>
     </div>
   </div>
@@ -611,5 +637,41 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 
 .search-current .diff-content {
   background-color: rgba(255, 165, 0, 0.2) !important;
+}
+
+/* === 折叠的上下文行 === */
+.diff-row-folded {
+  background-color: var(--diff-hunk-bg);
+}
+
+.folded-side {
+  border-top: 1px solid var(--diff-border);
+  border-bottom: 1px solid var(--diff-border);
+}
+
+.folded-gutter {
+  background-color: var(--diff-hunk-gutter-bg);
+  color: var(--diff-gutter-color);
+  cursor: default;
+  text-align: center;
+  justify-content: center;
+}
+
+.folded-content {
+  cursor: pointer;
+  color: var(--diff-comment-btn-bg, #0969da);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  transition: background-color 0.15s;
+}
+
+.folded-content:hover {
+  background-color: var(--diff-gutter-hover) !important;
+}
+
+.folded-label {
+  font-style: italic;
+  user-select: none;
 }
 </style>
