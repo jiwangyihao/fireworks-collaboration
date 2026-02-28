@@ -148,13 +148,9 @@ const overlayButtons = computed<OverlayButton[]>(() => {
 
 // === Gutter 交互 ===
 const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
-  // 只允许选中变更行（不是 Context 或 Hunk）
+  // 允许任意行被选中（Hunk 除外）
   const row = rows.value[index];
-  if (
-    !row ||
-    row.type === DiffRowType.Context ||
-    row.type === DiffRowType.Hunk
-  ) {
+  if (!row || row.type === DiffRowType.Hunk) {
     return;
   }
 
@@ -168,13 +164,12 @@ const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
 
   const onMouseMove = (e: MouseEvent) => {
     if (!isDragging.value) return;
-    // 计算当前鼠标位置对应的行索引
     const container = scrollContainerRef.value;
     if (!container) return;
 
     const rect = container.getBoundingClientRect();
     const y = e.clientY - rect.top + container.scrollTop;
-    const rowHeight = 20; // 与 CSS 行高一致
+    const rowHeight = 20;
     const targetIndex = Math.max(
       0,
       Math.min(rows.value.length - 1, Math.floor(y / rowHeight)),
@@ -204,23 +199,69 @@ const onGutterMouseLeave = (_index: number) => {
   hoveredRowIndex.value = -1;
 };
 
+/** 获取某行的行号（用于 comment-lines 事件） */
+const getRowLineNumber = (
+  row: DiffRow,
+  side: "LEFT" | "RIGHT",
+): number | null => {
+  if (row.type === DiffRowType.Context) {
+    return side === "LEFT" ? row.beforeLineNumber : row.afterLineNumber;
+  } else if (row.type === DiffRowType.Added) {
+    return row.data.lineNumber;
+  } else if (row.type === DiffRowType.Deleted) {
+    return row.data.lineNumber;
+  } else if (row.type === DiffRowType.Modified) {
+    return side === "LEFT"
+      ? row.beforeData.lineNumber
+      : row.afterData.lineNumber;
+  }
+  return null;
+};
+
 const onCommentClick = (index: number, side: "LEFT" | "RIGHT") => {
+  // 如果有选区且此行在选区范围内，使用整个选区的范围
+  if (selection.value.active) {
+    const selStart = Math.min(
+      selection.value.startIndex,
+      selection.value.endIndex,
+    );
+    const selEnd = Math.max(
+      selection.value.startIndex,
+      selection.value.endIndex,
+    );
+
+    if (index >= selStart && index <= selEnd) {
+      // 从选区中提取行号范围
+      const effectiveSide = selection.value.side;
+      let startLine: number | null = null;
+      let endLine: number | null = null;
+
+      for (let i = selStart; i <= selEnd; i++) {
+        const row = rows.value[i];
+        if (!row) continue;
+        const ln = getRowLineNumber(row, effectiveSide);
+        if (ln !== null) {
+          if (startLine === null) startLine = ln;
+          endLine = ln;
+        }
+      }
+
+      if (startLine !== null && endLine !== null) {
+        emit("comment-lines", {
+          startLine,
+          endLine,
+          side: effectiveSide,
+        });
+        return;
+      }
+    }
+  }
+
+  // 无选区或点击不在选区内，使用单行
   const row = rows.value[index];
   if (!row) return;
-
-  let lineNumber: number;
-  if (row.type === DiffRowType.Context) {
-    lineNumber = side === "LEFT" ? row.beforeLineNumber : row.afterLineNumber;
-  } else if (row.type === DiffRowType.Added) {
-    lineNumber = row.data.lineNumber;
-  } else if (row.type === DiffRowType.Deleted) {
-    lineNumber = row.data.lineNumber;
-  } else if (row.type === DiffRowType.Modified) {
-    lineNumber =
-      side === "LEFT" ? row.beforeData.lineNumber : row.afterData.lineNumber;
-  } else {
-    return;
-  }
+  const lineNumber = getRowLineNumber(row, side);
+  if (lineNumber === null) return;
 
   emit("comment-lines", {
     startLine: lineNumber,
@@ -235,6 +276,79 @@ const isRowSelected = (index: number): boolean => {
   const start = Math.min(selection.value.startIndex, selection.value.endIndex);
   const end = Math.max(selection.value.startIndex, selection.value.endIndex);
   return index >= start && index <= end;
+};
+
+// === 选区浮动操作栏 ===
+/** 选区中是否包含变更行（用来决定是否显示 Stage/Discard 按钮） */
+const selectionHasChanges = computed(() => {
+  if (!selection.value.active) return false;
+  const start = Math.min(selection.value.startIndex, selection.value.endIndex);
+  const end = Math.max(selection.value.startIndex, selection.value.endIndex);
+  for (let i = start; i <= end; i++) {
+    const row = rows.value[i];
+    if (
+      row &&
+      (row.type === DiffRowType.Added ||
+        row.type === DiffRowType.Deleted ||
+        row.type === DiffRowType.Modified)
+    ) {
+      return true;
+    }
+  }
+  return false;
+});
+
+/** 选区操作栏的位置（基于选区第一行） */
+const selectionActionTop = computed(() => {
+  if (!selection.value.active) return "0px";
+  const startIdx = Math.min(
+    selection.value.startIndex,
+    selection.value.endIndex,
+  );
+  return `${startIdx * 20}px`;
+});
+
+/** 根据选区范围构造一个对应的 IChangeRange（用于 patch 生成） */
+const getSelectionChangeRange = (): IChangeRange | null => {
+  if (!selection.value.active) return null;
+  const start = Math.min(selection.value.startIndex, selection.value.endIndex);
+  const end = Math.max(selection.value.startIndex, selection.value.endIndex);
+
+  // 找到选区内覆盖的 change，合并行号范围
+  let orgStart = Infinity,
+    orgEnd = 0;
+  let modStart = Infinity,
+    modEnd = 0;
+  let hasChange = false;
+
+  for (let i = start; i <= end; i++) {
+    const row = rows.value[i];
+    if (!row) continue;
+    if (row.type === DiffRowType.Deleted) {
+      hasChange = true;
+      orgStart = Math.min(orgStart, row.data.lineNumber);
+      orgEnd = Math.max(orgEnd, row.data.lineNumber);
+    } else if (row.type === DiffRowType.Added) {
+      hasChange = true;
+      modStart = Math.min(modStart, row.data.lineNumber);
+      modEnd = Math.max(modEnd, row.data.lineNumber);
+    } else if (row.type === DiffRowType.Modified) {
+      hasChange = true;
+      orgStart = Math.min(orgStart, row.beforeData.lineNumber);
+      orgEnd = Math.max(orgEnd, row.beforeData.lineNumber);
+      modStart = Math.min(modStart, row.afterData.lineNumber);
+      modEnd = Math.max(modEnd, row.afterData.lineNumber);
+    }
+  }
+
+  if (!hasChange) return null;
+
+  return {
+    originalStartLine: orgStart === Infinity ? 0 : orgStart,
+    originalEndLine: orgEnd === 0 ? 0 : orgEnd,
+    modifiedStartLine: modStart === Infinity ? 0 : modStart,
+    modifiedEndLine: modEnd === 0 ? 0 : modEnd,
+  };
 };
 
 // === 找到 change 对应的 row 位置（用于 overlay 按钮定位） ===
@@ -657,12 +771,43 @@ const handleDiscardClick = (btn: OverlayButton) => {
     handleDiscardHunk(btn.change);
   }
 };
+
+/** 选区内的 Stage 操作 */
+const handleSelectionStage = () => {
+  const change = getSelectionChangeRange();
+  if (!change) return;
+  handleStageHunk(change);
+  selection.value = {
+    startIndex: -1,
+    endIndex: -1,
+    side: "LEFT",
+    active: false,
+  };
+};
+
+/** 选区内的 Discard / Unstage 操作 */
+const handleSelectionDiscard = () => {
+  const change = getSelectionChangeRange();
+  if (!change) return;
+  if (props.isStaged) {
+    handleUnstageHunk(change);
+  } else {
+    handleDiscardHunk(change);
+  }
+  selection.value = {
+    startIndex: -1,
+    endIndex: -1,
+    side: "LEFT",
+    active: false,
+  };
+};
 </script>
 
 <template>
   <div
     ref="containerRef"
-    class="h-full w-full bg-white diff-viewer-container relative"
+    class="h-full w-full diff-viewer-container relative"
+    :style="{ backgroundColor: 'var(--diff-bg, #ffffff)' }"
   >
     <!-- 空状态 -->
     <div
@@ -722,38 +867,70 @@ const handleDiscardClick = (btn: OverlayButton) => {
         />
       </div>
 
-      <!-- Overlay 按钮（Stage / Discard） -->
+      <!-- Overlay 按钮 -->
       <div v-if="path" class="overlay-buttons-container">
+        <!-- 选区操作栏（选中行时显示） -->
         <div
-          v-for="btn in overlayButtons"
-          :key="btn.id"
-          class="button-group"
-          :style="{ top: getButtonTop(btn) }"
+          v-if="selection.active && selectionHasChanges"
+          class="button-group selection-actions"
+          :style="{ top: selectionActionTop }"
         >
-          <!-- Discard/Unstage 按钮 -->
+          <!-- Discard/Unstage -->
           <div
-            class="tooltip tooltip-top z-50 hover:z-51"
-            :data-tip="isStaged ? '取消暂存此变更' : '丢弃此变更'"
+            class="tooltip tooltip-right z-50 hover:z-51"
+            :data-tip="isStaged ? '取消暂存选中行' : '丢弃选中行'"
           >
-            <button class="discard-hunk-btn" @click="handleDiscardClick(btn)">
+            <button class="discard-hunk-btn" @click="handleSelectionDiscard">
               <svg viewBox="0 0 24 24" fill="currentColor">
                 <path d="M19 13H5v-2h14v2z" />
               </svg>
             </button>
           </div>
-          <!-- Stage 按钮（仅未暂存时显示） -->
+          <!-- Stage（仅未暂存时） -->
           <div
             v-if="!isStaged"
-            class="tooltip tooltip-top z-50 hover:z-51"
-            :data-tip="btn.isDeletion ? '暂存此删除' : '暂存此变更'"
+            class="tooltip tooltip-right z-50 hover:z-51"
+            :data-tip="'暂存选中行'"
           >
-            <button class="stage-hunk-btn" @click="handleStageClick(btn)">
+            <button class="stage-hunk-btn" @click="handleSelectionStage">
               <svg viewBox="0 0 24 24" fill="currentColor">
                 <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
               </svg>
             </button>
           </div>
         </div>
+
+        <!-- Per-hunk 按钮（无选区时显示） -->
+        <template v-if="!selection.active">
+          <div
+            v-for="btn in overlayButtons"
+            :key="btn.id"
+            class="button-group"
+            :style="{ top: getButtonTop(btn) }"
+          >
+            <div
+              class="tooltip tooltip-right z-50 hover:z-51"
+              :data-tip="isStaged ? '取消暂存此变更' : '丢弃此变更'"
+            >
+              <button class="discard-hunk-btn" @click="handleDiscardClick(btn)">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M19 13H5v-2h14v2z" />
+                </svg>
+              </button>
+            </div>
+            <div
+              v-if="!isStaged"
+              class="tooltip tooltip-right z-50 hover:z-51"
+              :data-tip="btn.isDeletion ? '暂存此删除' : '暂存此变更'"
+            >
+              <button class="stage-hunk-btn" @click="handleStageClick(btn)">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </template>
       </div>
     </div>
   </div>
@@ -762,13 +939,16 @@ const handleDiscardClick = (btn: OverlayButton) => {
 <style scoped>
 .diff-viewer-container {
   height: 100%;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
 .diff-scroll-container {
-  height: 100%;
+  flex: 1;
   overflow: auto;
   position: relative;
+  min-height: 0;
 }
 
 .diff-table {
@@ -791,48 +971,18 @@ const handleDiscardClick = (btn: OverlayButton) => {
   display: flex;
   left: 2px;
   flex-direction: row;
+  gap: 2px;
   pointer-events: auto;
   z-index: 50;
 }
 
-.stage-hunk-btn {
-  position: absolute;
-  left: -8px;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background-color: var(--color-primary);
-  color: var(--color-primary-content);
-  cursor: pointer;
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    transform 0.1s,
-    filter 0.1s;
-}
-
-.stage-hunk-btn svg {
-  width: 12px;
-  height: 12px;
-}
-
-.stage-hunk-btn:hover {
-  filter: brightness(0.85);
-  transform: scale(1.15);
-}
-
+.stage-hunk-btn,
 .discard-hunk-btn {
   width: 16px;
   height: 16px;
   padding: 0;
   border: none;
   border-radius: 50%;
-  background-color: var(--color-error);
-  color: var(--color-error-content);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -842,11 +992,23 @@ const handleDiscardClick = (btn: OverlayButton) => {
     filter 0.1s;
 }
 
+.stage-hunk-btn {
+  background-color: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
+.discard-hunk-btn {
+  background-color: var(--color-error);
+  color: var(--color-error-content);
+}
+
+.stage-hunk-btn svg,
 .discard-hunk-btn svg {
   width: 12px;
   height: 12px;
 }
 
+.stage-hunk-btn:hover,
 .discard-hunk-btn:hover {
   filter: brightness(0.85);
   transform: scale(1.15);

@@ -12,7 +12,7 @@
  *   场景 5: 无差异
  *   加上 &staged=true 切换 isStaged 状态
  */
-import { ref, computed } from "vue";
+import { ref, computed, watchEffect } from "vue";
 import { useRoute } from "vue-router";
 import DiffViewer from "../../components/git/DiffViewer.vue";
 
@@ -190,6 +190,8 @@ const currentScenario = computed(() => {
 });
 
 const isStaged = computed(() => route.query.staged === "true");
+const isDark = computed(() => route.query.theme === "dark");
+const dataTheme = computed(() => (isDark.value ? "dark" : undefined));
 
 const activeScenario = computed(
   () => scenarios.find((s) => s.id === currentScenario.value)!,
@@ -222,7 +224,7 @@ const handleCommentLines = (range: {
 </script>
 
 <template>
-  <div class="debug-page">
+  <div class="debug-page" :data-theme="dataTheme">
     <!-- 顶部控制栏 -->
     <div class="debug-toolbar">
       <h1 class="debug-title">🔧 DiffViewer 调试面板</h1>
@@ -251,6 +253,19 @@ const handleCommentLines = (range: {
           class="staged-toggle-link"
         >
           {{ isStaged ? "✅ isStaged=true" : "⬜ isStaged=false" }}
+        </router-link>
+        <router-link
+          :to="{
+            path: '/diff-debug',
+            query: {
+              scenario: currentScenario,
+              staged: isStaged ? 'true' : undefined,
+              theme: isDark ? undefined : 'dark',
+            },
+          }"
+          class="staged-toggle-link"
+        >
+          {{ isDark ? "🌙 暗色模式" : "☀️ 亮色模式" }}
         </router-link>
       </div>
       <p class="scenario-desc">{{ activeScenario.description }}</p>
@@ -433,5 +448,54 @@ const handleCommentLines = (range: {
   line-height: 18px;
   border-bottom: 1px solid rgba(68, 76, 86, 0.3);
   padding: 1px 0;
+}
+
+/* === 暗色主题覆盖 === */
+.debug-page[data-theme="dark"] {
+  background-color: #0d1117;
+}
+
+.debug-page[data-theme="dark"] .debug-toolbar {
+  background: #161b22;
+  border-bottom-color: #30363d;
+}
+
+.debug-page[data-theme="dark"] .debug-title {
+  color: #e6edf3;
+}
+
+.debug-page[data-theme="dark"] .tab-btn {
+  border-color: #30363d;
+  background: #21262d;
+  color: #e6edf3;
+}
+
+.debug-page[data-theme="dark"] .tab-btn:hover {
+  background: #30363d;
+}
+
+.debug-page[data-theme="dark"] .tab-btn.active {
+  background: #388bfd;
+  border-color: #388bfd;
+  color: #ffffff;
+}
+
+.debug-page[data-theme="dark"] .staged-toggle-link {
+  border-color: #30363d;
+  background: #21262d;
+  color: #e6edf3;
+}
+
+.debug-page[data-theme="dark"] .staged-toggle-link:hover {
+  background: #30363d;
+}
+
+.debug-page[data-theme="dark"] .scenario-desc {
+  color: #8b949e;
+}
+
+.debug-page[data-theme="dark"] .diff-preview-area {
+  border-color: #30363d;
+  background: #0d1117;
 }
 </style>

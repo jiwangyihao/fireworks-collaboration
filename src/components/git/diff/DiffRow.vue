@@ -95,7 +95,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   <!-- Context 上下文行 -->
   <div
     v-else-if="row.type === DiffRowType.Context"
-    :class="['diff-row', rowClass]"
+    :class="['diff-row', rowClass, { 'row-selected': isSelected }]"
   >
     <div class="diff-side diff-side-before">
       <div
@@ -289,6 +289,71 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   </div>
 </template>
 
+<!-- 全局 CSS 变量（不 scoped，用于定义 diff 主题色） -->
+<style>
+:root {
+  --diff-bg: #ffffff;
+  --diff-text: #1f2328;
+  --diff-gutter-color: rgba(31, 35, 40, 0.38);
+  --diff-gutter-bg: #ffffff;
+  --diff-gutter-hover: rgba(9, 105, 218, 0.1);
+  --diff-border: #d0d7de;
+  --diff-hunk-bg: #f6f8fa;
+  --diff-hunk-gutter-bg: #ddf4ff;
+  --diff-hunk-text: rgba(31, 35, 40, 0.7);
+  --diff-context-bg: #ffffff;
+  --diff-added-bg: #e6ffec;
+  --diff-added-gutter-bg: #ccffd8;
+  --diff-deleted-bg: #ffebe9;
+  --diff-deleted-gutter-bg: #ffd7d5;
+  --diff-empty-bg: #f6f8fa;
+  --diff-selected-gutter-bg: rgba(255, 238, 128, 0.4);
+  --diff-selected-border: #0969da;
+  --diff-hover-bg: rgba(9, 105, 218, 0.15);
+  --diff-comment-btn-bg: #0969da;
+  --diff-comment-btn-hover-bg: #0860c7;
+  --diff-inline-del-bg: rgba(255, 129, 130, 0.4);
+  --diff-inline-add-bg: rgba(171, 242, 188, 0.5);
+}
+
+[data-theme="dark"],
+[data-theme="synthwave"],
+[data-theme="halloween"],
+[data-theme="forest"],
+[data-theme="black"],
+[data-theme="luxury"],
+[data-theme="dracula"],
+[data-theme="business"],
+[data-theme="night"],
+[data-theme="coffee"],
+[data-theme="dim"],
+[data-theme="sunset"],
+[data-theme="abyss"] {
+  --diff-bg: #0d1117;
+  --diff-text: #e6edf3;
+  --diff-gutter-color: rgba(230, 237, 243, 0.38);
+  --diff-gutter-bg: #0d1117;
+  --diff-gutter-hover: rgba(56, 139, 253, 0.15);
+  --diff-border: #30363d;
+  --diff-hunk-bg: #161b22;
+  --diff-hunk-gutter-bg: rgba(56, 139, 253, 0.15);
+  --diff-hunk-text: rgba(230, 237, 243, 0.7);
+  --diff-context-bg: #0d1117;
+  --diff-added-bg: rgba(46, 160, 67, 0.15);
+  --diff-added-gutter-bg: rgba(46, 160, 67, 0.3);
+  --diff-deleted-bg: rgba(248, 81, 73, 0.15);
+  --diff-deleted-gutter-bg: rgba(248, 81, 73, 0.3);
+  --diff-empty-bg: #161b22;
+  --diff-selected-gutter-bg: rgba(187, 128, 9, 0.3);
+  --diff-selected-border: #388bfd;
+  --diff-hover-bg: rgba(56, 139, 253, 0.2);
+  --diff-comment-btn-bg: #388bfd;
+  --diff-comment-btn-hover-bg: #58a6ff;
+  --diff-inline-del-bg: rgba(248, 81, 73, 0.4);
+  --diff-inline-add-bg: rgba(46, 160, 67, 0.4);
+}
+</style>
+
 <style scoped>
 .diff-row {
   display: flex;
@@ -296,9 +361,8 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   font-family: "SF Mono", "Menlo", "Monaco", "Consolas", monospace;
   font-size: 12px;
   line-height: 20px;
-  border-bottom: 1px solid transparent;
-  background-color: #ffffff;
-  color: #1f2328;
+  background-color: var(--diff-bg);
+  color: var(--diff-text);
 }
 
 .diff-side {
@@ -315,8 +379,8 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   min-width: 60px;
   padding: 0 8px 0 4px;
   text-align: right;
-  color: rgba(31, 35, 40, 0.38);
-  background-color: #ffffff;
+  color: var(--diff-gutter-color);
+  background-color: var(--diff-gutter-bg);
   user-select: none;
   cursor: pointer;
   display: flex;
@@ -325,7 +389,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 }
 
 .diff-gutter:hover {
-  background-color: rgba(9, 105, 218, 0.1);
+  background-color: var(--diff-gutter-hover);
 }
 
 .line-number {
@@ -339,7 +403,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   white-space: pre-wrap;
   word-break: break-all;
   overflow-wrap: break-word;
-  color: #1f2328;
+  color: var(--diff-text);
 }
 
 .diff-content pre {
@@ -373,80 +437,80 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 
 /* === Hunk 分隔行 === */
 .diff-row-hunk {
-  background-color: #f6f8fa;
+  background-color: var(--diff-hunk-bg);
 }
 
 .hunk-gutter {
-  background-color: #ddf4ff;
-  color: rgba(31, 35, 40, 0.38);
+  background-color: var(--diff-hunk-gutter-bg);
+  color: var(--diff-gutter-color);
   cursor: default;
 }
 
 .hunk-content {
-  color: rgba(31, 35, 40, 0.7);
+  color: var(--diff-hunk-text);
   font-style: italic;
 }
 
 .hunk-side {
-  border-bottom: 1px solid #d0d7de;
+  border-bottom: 1px solid var(--diff-border);
 }
 
 /* === Context 上下文行 === */
 .diff-row-context {
-  background-color: #ffffff;
+  background-color: var(--diff-context-bg);
 }
 
 /* === Added 新增行 === */
 .added-side {
-  background-color: #e6ffec;
+  background-color: var(--diff-added-bg);
 }
 
 .added-gutter {
-  background-color: #ccffd8;
+  background-color: var(--diff-added-gutter-bg);
 }
 
 .added-content {
-  background-color: #e6ffec;
+  background-color: var(--diff-added-bg);
 }
 
 /* === Deleted 删除行 === */
 .deleted-side {
-  background-color: #ffebe9;
+  background-color: var(--diff-deleted-bg);
 }
 
 .deleted-gutter {
-  background-color: #ffd7d5;
+  background-color: var(--diff-deleted-gutter-bg);
 }
 
 .deleted-content {
-  background-color: #ffebe9;
+  background-color: var(--diff-deleted-bg);
 }
 
 /* === Empty 空白侧 === */
 .empty-side {
-  background-color: #f6f8fa;
+  background-color: var(--diff-empty-bg);
 }
 
 .empty-gutter {
-  background-color: #f6f8fa;
+  background-color: var(--diff-empty-bg);
   cursor: default;
 }
 
 .empty-content {
-  background-color: #f6f8fa;
+  background-color: var(--diff-empty-bg);
 }
 
 /* === 选中状态 === */
 .row-selected .diff-gutter,
 .row-selected .added-gutter,
 .row-selected .deleted-gutter {
-  background-color: rgba(255, 238, 128, 0.4);
-  border-left: 3px solid #0969da;
+  background-color: var(--diff-selected-gutter-bg);
+  border-left: 3px solid var(--diff-selected-border);
 }
 
 /* === Hover 状态 === */
 .gutter-hovered {
-  background-color: rgba(9, 105, 218, 0.15) !important;
+  background-color: var(--diff-hover-bg) !important;
 }
 
 /* === 评论按钮 === */
@@ -460,7 +524,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   padding: 0;
   border: none;
   border-radius: 4px;
-  background-color: #0969da;
+  background-color: var(--diff-comment-btn-bg);
   color: white;
   font-size: 12px;
   font-weight: bold;
@@ -476,22 +540,22 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 
 .comment-btn:hover {
   transform: translateY(-50%) scale(1.15);
-  background-color: #0860c7;
+  background-color: var(--diff-comment-btn-hover-bg);
 }
 
 /* === 行内差异高亮（word-level diff） === */
 .inline-highlight-del {
-  background-color: rgba(255, 129, 130, 0.4);
+  background-color: var(--diff-inline-del-bg);
   border-radius: 2px;
 }
 
 .inline-highlight-add {
-  background-color: rgba(171, 242, 188, 0.5);
+  background-color: var(--diff-inline-add-bg);
   border-radius: 2px;
 }
 
 /* === 分隔线 === */
 .diff-side-before {
-  border-right: 1px solid #d0d7de;
+  border-right: 1px solid var(--diff-border);
 }
 </style>
