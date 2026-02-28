@@ -31,6 +31,134 @@ export interface ParsedDiff {
   maxLineNumber: number;
 }
 
+interface LineData {
+  content: string;
+  lineNumber: number;
+}
+
+interface PairedResult {
+  type: "modified" | "deleted" | "added";
+  del?: LineData;
+  add?: LineData;
+}
+
+/**
+ * 使用 LCS（最长公共子序列）智能配对 delete 和 add 行
+ *
+ * 优先匹配内容完全相同的行（保持相对顺序），
+ * 剩余不匹配的行按位置配对为 Modified 或标记为纯删除/新增。
+ *
+ * 例：deletes=[A, B, C], adds=[X, A, B, C]
+ * → LCS 匹配 A↔A, B↔B, C↔C，X 为纯新增
+ */
+function smartPairLines(deletes: LineData[], adds: LineData[]): PairedResult[] {
+  const n = deletes.length;
+  const m = adds.length;
+
+  if (n === 0) {
+    return adds.map((a) => ({ type: "added" as const, add: a }));
+  }
+  if (m === 0) {
+    return deletes.map((d) => ({ type: "deleted" as const, del: d }));
+  }
+
+  // 计算 LCS DP 表（基于内容完全相等）
+  const dp: number[][] = Array.from({ length: n + 1 }, () =>
+    Array(m + 1).fill(0),
+  );
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      if (deletes[i - 1].content === adds[j - 1].content) {
+        dp[i][j] = dp[i - 1][j - 1] + 1;
+      } else {
+        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+  }
+
+  // 回溯找到匹配的行对 [deleteIdx, addIdx]
+  const matchedPairs: [number, number][] = [];
+  let i = n,
+    j = m;
+  while (i > 0 && j > 0) {
+    if (deletes[i - 1].content === adds[j - 1].content) {
+      matchedPairs.push([i - 1, j - 1]);
+      i--;
+      j--;
+    } else if (dp[i - 1][j] > dp[i][j - 1]) {
+      i--;
+    } else {
+      j--;
+    }
+  }
+  matchedPairs.reverse();
+
+  // 构建输出：在匹配对之间插入未匹配的行
+  const result: PairedResult[] = [];
+  let delIdx = 0;
+  let addIdx = 0;
+
+  for (const [matchDel, matchAdd] of matchedPairs) {
+    // 处理此匹配对之前的未匹配行
+    const unmatchedDels: LineData[] = [];
+    const unmatchedAdds: LineData[] = [];
+
+    while (delIdx < matchDel) {
+      unmatchedDels.push(deletes[delIdx++]);
+    }
+    while (addIdx < matchAdd) {
+      unmatchedAdds.push(adds[addIdx++]);
+    }
+
+    // 未匹配行按位置配对
+    const pairCount = Math.min(unmatchedDels.length, unmatchedAdds.length);
+    for (let k = 0; k < pairCount; k++) {
+      result.push({
+        type: "modified",
+        del: unmatchedDels[k],
+        add: unmatchedAdds[k],
+      });
+    }
+    for (let k = pairCount; k < unmatchedDels.length; k++) {
+      result.push({ type: "deleted", del: unmatchedDels[k] });
+    }
+    for (let k = pairCount; k < unmatchedAdds.length; k++) {
+      result.push({ type: "added", add: unmatchedAdds[k] });
+    }
+
+    // 输出匹配对（内容相同，作为 Modified 以保持 side-by-side 对齐）
+    result.push({
+      type: "modified",
+      del: deletes[matchDel],
+      add: adds[matchAdd],
+    });
+    delIdx = matchDel + 1;
+    addIdx = matchAdd + 1;
+  }
+
+  // 处理最后一批未匹配行
+  const tailDels: LineData[] = [];
+  const tailAdds: LineData[] = [];
+  while (delIdx < n) {
+    tailDels.push(deletes[delIdx++]);
+  }
+  while (addIdx < m) {
+    tailAdds.push(adds[addIdx++]);
+  }
+  const tailPairCount = Math.min(tailDels.length, tailAdds.length);
+  for (let k = 0; k < tailPairCount; k++) {
+    result.push({ type: "modified", del: tailDels[k], add: tailAdds[k] });
+  }
+  for (let k = tailPairCount; k < tailDels.length; k++) {
+    result.push({ type: "deleted", del: tailDels[k] });
+  }
+  for (let k = tailPairCount; k < tailAdds.length; k++) {
+    result.push({ type: "added", add: tailAdds[k] });
+  }
+
+  return result;
+}
+
 /**
  * 将原始文本和修改文本解析为 DiffRow 数组
  */
@@ -70,65 +198,61 @@ export function parseDiff(original: string, modified: string): ParsedDiff {
     let pendingAdds: { content: string; lineNumber: number }[] = [];
 
     const flushPending = () => {
-      // 将连续的 delete + add 配对为 Modified 行
-      const pairCount = Math.min(pendingDeletes.length, pendingAdds.length);
+      if (pendingDeletes.length === 0 && pendingAdds.length === 0) return;
 
       // 记录变更块范围
-      if (pendingDeletes.length > 0 || pendingAdds.length > 0) {
-        changes.push({
-          originalStartLine:
-            pendingDeletes.length > 0 ? pendingDeletes[0].lineNumber : 0,
-          originalEndLine:
-            pendingDeletes.length > 0
-              ? pendingDeletes[pendingDeletes.length - 1].lineNumber
-              : 0,
-          modifiedStartLine:
-            pendingAdds.length > 0 ? pendingAdds[0].lineNumber : 0,
-          modifiedEndLine:
-            pendingAdds.length > 0
-              ? pendingAdds[pendingAdds.length - 1].lineNumber
-              : 0,
-        });
-      }
+      changes.push({
+        originalStartLine:
+          pendingDeletes.length > 0 ? pendingDeletes[0].lineNumber : 0,
+        originalEndLine:
+          pendingDeletes.length > 0
+            ? pendingDeletes[pendingDeletes.length - 1].lineNumber
+            : 0,
+        modifiedStartLine:
+          pendingAdds.length > 0 ? pendingAdds[0].lineNumber : 0,
+        modifiedEndLine:
+          pendingAdds.length > 0
+            ? pendingAdds[pendingAdds.length - 1].lineNumber
+            : 0,
+      });
 
-      // 配对的行作为 Modified
-      for (let i = 0; i < pairCount; i++) {
-        const modifiedRow: IDiffRowModified = {
-          type: DiffRowType.Modified,
-          beforeData: {
-            content: pendingDeletes[i].content,
-            lineNumber: pendingDeletes[i].lineNumber,
-          },
-          afterData: {
-            content: pendingAdds[i].content,
-            lineNumber: pendingAdds[i].lineNumber,
-          },
-        };
-        rows.push(modifiedRow);
-      }
+      // 使用 LCS（最长公共子序列）按内容匹配 delete 和 add 行
+      // 这样"插入一行"场景下，后续内容相同的行会被正确配对
+      const paired = smartPairLines(pendingDeletes, pendingAdds);
 
-      // 多余的 delete（纯删除）
-      for (let i = pairCount; i < pendingDeletes.length; i++) {
-        const deletedRow: IDiffRowDeleted = {
-          type: DiffRowType.Deleted,
-          data: {
-            content: pendingDeletes[i].content,
-            lineNumber: pendingDeletes[i].lineNumber,
-          },
-        };
-        rows.push(deletedRow);
-      }
-
-      // 多余的 add（纯新增）
-      for (let i = pairCount; i < pendingAdds.length; i++) {
-        const addedRow: IDiffRowAdded = {
-          type: DiffRowType.Added,
-          data: {
-            content: pendingAdds[i].content,
-            lineNumber: pendingAdds[i].lineNumber,
-          },
-        };
-        rows.push(addedRow);
+      for (const item of paired) {
+        if (item.type === "modified") {
+          const modifiedRow: IDiffRowModified = {
+            type: DiffRowType.Modified,
+            beforeData: {
+              content: item.del!.content,
+              lineNumber: item.del!.lineNumber,
+            },
+            afterData: {
+              content: item.add!.content,
+              lineNumber: item.add!.lineNumber,
+            },
+          };
+          rows.push(modifiedRow);
+        } else if (item.type === "deleted") {
+          const deletedRow: IDiffRowDeleted = {
+            type: DiffRowType.Deleted,
+            data: {
+              content: item.del!.content,
+              lineNumber: item.del!.lineNumber,
+            },
+          };
+          rows.push(deletedRow);
+        } else {
+          const addedRow: IDiffRowAdded = {
+            type: DiffRowType.Added,
+            data: {
+              content: item.add!.content,
+              lineNumber: item.add!.lineNumber,
+            },
+          };
+          rows.push(addedRow);
+        }
       }
 
       pendingDeletes = [];

@@ -241,26 +241,29 @@ watch(searchQuery, () => {
 });
 
 // === Gutter 交互 ===
-const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
-  // 允许任意行被选中（Hunk 除外）
-  const row = rows.value[index];
-  if (!row || row.type === DiffRowType.Hunk) {
-    return;
-  }
 
-  // 如果点击的行已经是选区中的唯一行，则取消选中（toggle）
-  if (
-    selection.value.active &&
-    selection.value.startIndex === index &&
-    selection.value.endIndex === index &&
-    selection.value.side === side
-  ) {
+/** 点击容器（非 gutter 区域）时清除选中 */
+const onContainerClick = (e: MouseEvent) => {
+  const target = e.target as HTMLElement;
+  // 如果点击的是 gutter 或 gutter 内的子元素，不清除
+  if (target.closest(".diff-gutter")) return;
+  // 如果点击的是操作按钮，不清除
+  if (target.closest(".gutter-action-btn")) return;
+
+  if (selection.value.active) {
     selection.value = {
       startIndex: 0,
       endIndex: 0,
       side: "LEFT",
       active: false,
     };
+  }
+};
+
+const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
+  // 允许任意行被选中（Hunk 除外）
+  const row = rows.value[index];
+  if (!row || row.type === DiffRowType.Hunk) {
     return;
   }
 
@@ -958,6 +961,7 @@ const onDiscardHunkClick = (hunkIndex: number) => {
     :style="{ backgroundColor: 'var(--diff-bg, #ffffff)' }"
     tabindex="0"
     @keydown="handleKeyDown"
+    @click="onContainerClick"
   >
     <!-- 搜索栏 -->
     <div v-if="searchVisible" class="diff-search-bar">
