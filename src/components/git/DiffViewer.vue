@@ -275,6 +275,49 @@ const onContainerClick = (e: MouseEvent) => {
   }
 };
 
+const onGutterDoubleClick = (index: number, side: "LEFT" | "RIGHT") => {
+  const row = rows.value[index];
+  if (
+    !row ||
+    row.type === DiffRowType.Hunk ||
+    row.type === DiffRowType.Context ||
+    row.type === DiffRowType.FoldedContext
+  ) {
+    return;
+  }
+
+  let startIndex = index;
+  while (startIndex > 0) {
+    const prev = rows.value[startIndex - 1];
+    if (
+      prev.type === DiffRowType.Context ||
+      prev.type === DiffRowType.Hunk ||
+      prev.type === DiffRowType.FoldedContext
+    )
+      break;
+    startIndex--;
+  }
+
+  let endIndex = index;
+  while (endIndex < rows.value.length - 1) {
+    const next = rows.value[endIndex + 1];
+    if (
+      next.type === DiffRowType.Context ||
+      next.type === DiffRowType.Hunk ||
+      next.type === DiffRowType.FoldedContext
+    )
+      break;
+    endIndex++;
+  }
+
+  selection.value = {
+    startIndex,
+    endIndex,
+    side,
+    active: true,
+  };
+};
+
 const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
   // 允许任意行被选中（Hunk 除外）
   const row = rows.value[index];
@@ -1092,6 +1135,7 @@ const onDiscardHunkClick = (hunkIndex: number) => {
             transform: `translateY(${vRow.start}px)`,
           }"
           @gutter-mousedown="onGutterMouseDown"
+          @gutter-dblclick="onGutterDoubleClick"
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
           @comment-click="onCommentClick"

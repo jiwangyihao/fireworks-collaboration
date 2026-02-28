@@ -39,6 +39,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "gutter-mousedown", index: number, side: "LEFT" | "RIGHT"): void;
+  (e: "gutter-dblclick", index: number, side: "LEFT" | "RIGHT"): void;
   (e: "gutter-mouseenter", index: number): void;
   (e: "gutter-mouseleave", index: number): void;
   (e: "comment-click", index: number, side: "LEFT" | "RIGHT"): void;
@@ -82,6 +83,10 @@ const inlineDiff = computed(() => {
 
 const onGutterMouseDown = (side: "LEFT" | "RIGHT") => {
   emit("gutter-mousedown", props.index, side);
+};
+
+const onGutterDoubleClick = (side: "LEFT" | "RIGHT") => {
+  emit("gutter-dblclick", props.index, side);
 };
 
 const onGutterMouseEnter = () => {
@@ -185,6 +190,7 @@ const onDiscardHunkClick = () => {
         class="diff-gutter"
         :class="{ 'gutter-hovered': isHovered }"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
+        @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
@@ -215,6 +221,7 @@ const onDiscardHunkClick = () => {
         class="diff-gutter"
         :class="{ 'gutter-hovered': isHovered }"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
+        @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
@@ -264,6 +271,7 @@ const onDiscardHunkClick = () => {
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
+        @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
@@ -335,6 +343,7 @@ const onDiscardHunkClick = () => {
         class="diff-gutter deleted-gutter"
         :class="{ 'gutter-hovered': isHovered }"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
+        @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
@@ -410,6 +419,7 @@ const onDiscardHunkClick = () => {
         class="diff-gutter deleted-gutter"
         :class="{ 'gutter-hovered': isHovered }"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
+        @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
@@ -470,6 +480,7 @@ const onDiscardHunkClick = () => {
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
+        @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >

@@ -220,7 +220,7 @@ const handleCommentLines = (range: {
   side: "LEFT" | "RIGHT";
 }) => {
   addLog(
-    `💬 comment-lines: L${range.startLine}-L${range.endLine} (${range.side})`,
+    `💬 comment-lines: ${range.side === "LEFT" ? "L" : "R"}${range.startLine}-${range.side === "LEFT" ? "L" : "R"}${range.endLine}`,
   );
 };
 </script>
