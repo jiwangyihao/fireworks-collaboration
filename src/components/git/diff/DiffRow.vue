@@ -9,6 +9,7 @@
 import { computed } from "vue";
 import { DiffRowType, type DiffRow } from "./diff-types";
 import { computeInlineDiff, type DiffToken } from "./inline-diff";
+import BaseIcon from "../../BaseIcon.vue";
 
 const props = defineProps<{
   row: DiffRow;
@@ -42,6 +43,8 @@ const emit = defineEmits<{
   (e: "expand-fold", index: number): void;
   (e: "stage-line-click", index: number, side: "LEFT" | "RIGHT"): void;
   (e: "discard-line-click", index: number, side: "LEFT" | "RIGHT"): void;
+  (e: "stage-hunk-click", index: number): void;
+  (e: "discard-hunk-click", index: number): void;
 }>();
 
 /** 行号格式化，右对齐补空格 */
@@ -98,6 +101,14 @@ const onStageLineClick = (side: "LEFT" | "RIGHT") => {
 const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
   emit("discard-line-click", props.index, side);
 };
+
+const onStageHunkClick = () => {
+  emit("stage-hunk-click", props.index);
+};
+
+const onDiscardHunkClick = () => {
+  emit("discard-hunk-click", props.index);
+};
 </script>
 
 <template>
@@ -109,9 +120,39 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
       rowClass,
       { 'search-match': isSearchMatch, 'search-current': isCurrentSearchMatch },
     ]"
+    @mouseenter="onGutterMouseEnter"
+    @mouseleave="onGutterMouseLeave"
   >
     <div class="diff-side diff-side-before hunk-side">
-      <div class="diff-gutter hunk-gutter">...</div>
+      <div class="diff-gutter hunk-gutter">
+        <div v-if="showStaging && isHovered" class="gutter-actions">
+          <button
+            v-if="!isStaged"
+            class="gutter-action-btn action-stage"
+            title="暂存此变更块"
+            @click.stop="onStageHunkClick"
+          >
+            <BaseIcon icon="ph--plus" size="xs" />
+          </button>
+          <button
+            v-if="!isStaged"
+            class="gutter-action-btn action-discard"
+            title="丢弃此变更块"
+            @click.stop="onDiscardHunkClick"
+          >
+            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
+          </button>
+          <button
+            v-if="isStaged"
+            class="gutter-action-btn action-unstage"
+            title="取消暂存此变更块"
+            @click.stop="onStageHunkClick"
+          >
+            <BaseIcon icon="ph--minus" size="xs" />
+          </button>
+        </div>
+        <span v-else>...</span>
+      </div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
     <div class="diff-side diff-side-after hunk-side">
@@ -154,7 +195,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="评论"
             @click.stop="onCommentClick('LEFT')"
           >
-            +
+            <BaseIcon icon="ph--chat-text" size="xs" />
           </button>
         </div>
       </div>
@@ -183,7 +224,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="评论"
             @click.stop="onCommentClick('RIGHT')"
           >
-            +
+            <BaseIcon icon="ph--chat-text" size="xs" />
           </button>
         </div>
       </div>
@@ -231,7 +272,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="评论"
             @click.stop="onCommentClick('RIGHT')"
           >
-            +
+            <BaseIcon icon="ph--chat-text" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -239,7 +280,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="暂存此行"
             @click.stop="onStageLineClick('RIGHT')"
           >
-            +
+            <BaseIcon icon="ph--plus" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -247,7 +288,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="丢弃此行"
             @click.stop="onDiscardLineClick('RIGHT')"
           >
-            ×
+            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
           </button>
           <button
             v-if="showStaging && isStaged"
@@ -255,7 +296,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="取消暂存此行"
             @click.stop="onStageLineClick('RIGHT')"
           >
-            −
+            <BaseIcon icon="ph--minus" size="xs" />
           </button>
         </div>
       </div>
@@ -299,7 +340,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="评论"
             @click.stop="onCommentClick('LEFT')"
           >
-            +
+            <BaseIcon icon="ph--chat-text" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -307,7 +348,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="暂存此行"
             @click.stop="onStageLineClick('LEFT')"
           >
-            +
+            <BaseIcon icon="ph--plus" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -315,7 +356,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="丢弃此行"
             @click.stop="onDiscardLineClick('LEFT')"
           >
-            ×
+            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
           </button>
           <button
             v-if="showStaging && isStaged"
@@ -323,7 +364,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="取消暂存此行"
             @click.stop="onStageLineClick('LEFT')"
           >
-            −
+            <BaseIcon icon="ph--minus" size="xs" />
           </button>
         </div>
       </div>
@@ -371,7 +412,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="评论"
             @click.stop="onCommentClick('LEFT')"
           >
-            +
+            <BaseIcon icon="ph--chat-text" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -379,7 +420,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="暂存此行"
             @click.stop="onStageLineClick('LEFT')"
           >
-            +
+            <BaseIcon icon="ph--plus" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -387,7 +428,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="丢弃此行"
             @click.stop="onDiscardLineClick('LEFT')"
           >
-            ×
+            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
           </button>
           <button
             v-if="showStaging && isStaged"
@@ -395,7 +436,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="取消暂存此行"
             @click.stop="onStageLineClick('LEFT')"
           >
-            −
+            <BaseIcon icon="ph--minus" size="xs" />
           </button>
         </div>
       </div>
@@ -428,7 +469,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="评论"
             @click.stop="onCommentClick('RIGHT')"
           >
-            +
+            <BaseIcon icon="ph--chat-text" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -436,7 +477,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="暂存此行"
             @click.stop="onStageLineClick('RIGHT')"
           >
-            +
+            <BaseIcon icon="ph--plus" size="xs" />
           </button>
           <button
             v-if="showStaging && !isStaged"
@@ -444,7 +485,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="丢弃此行"
             @click.stop="onDiscardLineClick('RIGHT')"
           >
-            ×
+            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
           </button>
           <button
             v-if="showStaging && isStaged"
@@ -452,7 +493,7 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
             title="取消暂存此行"
             @click.stop="onStageLineClick('RIGHT')"
           >
-            −
+            <BaseIcon icon="ph--minus" size="xs" />
           </button>
         </div>
       </div>
@@ -730,14 +771,12 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
 
 /* === 统一操作按钮基础样式 === */
 .gutter-action-btn {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: 3px;
   color: white;
-  font-size: 11px;
-  font-weight: bold;
   line-height: 1;
   cursor: pointer;
   display: flex;

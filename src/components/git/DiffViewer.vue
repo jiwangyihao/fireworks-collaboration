@@ -248,6 +248,22 @@ const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
     return;
   }
 
+  // 如果点击的行已经是选区中的唯一行，则取消选中（toggle）
+  if (
+    selection.value.active &&
+    selection.value.startIndex === index &&
+    selection.value.endIndex === index &&
+    selection.value.side === side
+  ) {
+    selection.value = {
+      startIndex: 0,
+      endIndex: 0,
+      side: "LEFT",
+      active: false,
+    };
+    return;
+  }
+
   selection.value = {
     startIndex: index,
     endIndex: index,
@@ -817,6 +833,122 @@ const handleDiscardHunk = async (change: IChangeRange) => {
     console.error("Failed to discard hunk", e);
   }
 };
+
+// === 行级 Stage/Discard/Unstage 事件桥接 ===
+
+/** 将单行索引转换为 IChangeRange */
+const getLineChangeRange = (
+  index: number,
+  side: "LEFT" | "RIGHT",
+): IChangeRange | null => {
+  const row = rows.value[index];
+  if (!row) return null;
+
+  if (row.type === DiffRowType.Added) {
+    return {
+      originalStartLine: 0,
+      originalEndLine: 0,
+      modifiedStartLine: row.data.lineNumber,
+      modifiedEndLine: row.data.lineNumber,
+    };
+  } else if (row.type === DiffRowType.Deleted) {
+    return {
+      originalStartLine: row.data.lineNumber,
+      originalEndLine: row.data.lineNumber,
+      modifiedStartLine: 0,
+      modifiedEndLine: 0,
+    };
+  } else if (row.type === DiffRowType.Modified) {
+    return {
+      originalStartLine: row.beforeData.lineNumber,
+      originalEndLine: row.beforeData.lineNumber,
+      modifiedStartLine: row.afterData.lineNumber,
+      modifiedEndLine: row.afterData.lineNumber,
+    };
+  }
+  return null;
+};
+
+/** 行级暂存/取消暂存 */
+const onStageLineClick = (index: number, side: "LEFT" | "RIGHT") => {
+  const change = getLineChangeRange(index, side);
+  if (!change) return;
+
+  if (props.isStaged) {
+    handleUnstageHunk(change);
+  } else {
+    handleStageHunk(change);
+  }
+};
+
+/** 行级丢弃 */
+const onDiscardLineClick = (index: number, side: "LEFT" | "RIGHT") => {
+  const change = getLineChangeRange(index, side);
+  if (!change) return;
+  handleDiscardHunk(change);
+};
+
+// === Hunk 级 Stage/Discard/Unstage 事件桥接 ===
+
+/** 根据 hunk header 行索引，找到该 hunk 下所有变更行的合并 IChangeRange */
+const getHunkChangeRange = (hunkIndex: number): IChangeRange | null => {
+  let orgStart = Infinity,
+    orgEnd = 0;
+  let modStart = Infinity,
+    modEnd = 0;
+  let hasChange = false;
+
+  // 从 hunkIndex+1 开始向下遍历，直到遇到下一个 Hunk 或末尾
+  for (let i = hunkIndex + 1; i < rows.value.length; i++) {
+    const row = rows.value[i];
+    if (row.type === DiffRowType.Hunk) break;
+    if (row.type === DiffRowType.FoldedContext) break;
+
+    if (row.type === DiffRowType.Added) {
+      hasChange = true;
+      modStart = Math.min(modStart, row.data.lineNumber);
+      modEnd = Math.max(modEnd, row.data.lineNumber);
+    } else if (row.type === DiffRowType.Deleted) {
+      hasChange = true;
+      orgStart = Math.min(orgStart, row.data.lineNumber);
+      orgEnd = Math.max(orgEnd, row.data.lineNumber);
+    } else if (row.type === DiffRowType.Modified) {
+      hasChange = true;
+      orgStart = Math.min(orgStart, row.beforeData.lineNumber);
+      orgEnd = Math.max(orgEnd, row.beforeData.lineNumber);
+      modStart = Math.min(modStart, row.afterData.lineNumber);
+      modEnd = Math.max(modEnd, row.afterData.lineNumber);
+    }
+  }
+
+  if (!hasChange) return null;
+
+  return {
+    originalStartLine: orgStart === Infinity ? 0 : orgStart,
+    originalEndLine: orgEnd === 0 ? 0 : orgEnd,
+    modifiedStartLine: modStart === Infinity ? 0 : modStart,
+    modifiedEndLine: modEnd === 0 ? 0 : modEnd,
+  };
+};
+
+/** Hunk 级暂存/取消暂存 */
+const onStageHunkClick = (hunkIndex: number) => {
+  const change = getHunkChangeRange(hunkIndex);
+  if (!change) return;
+
+  if (props.isStaged) {
+    handleUnstageHunk(change);
+  } else {
+    handleStageHunk(change);
+  }
+};
+
+/** Hunk 级丢弃 */
+const onDiscardHunkClick = (hunkIndex: number) => {
+  const change = getHunkChangeRange(hunkIndex);
+  if (!change) return;
+  handleDiscardHunk(change);
+};
 </script>
 
 <template>
@@ -898,6 +1030,10 @@ const handleDiscardHunk = async (change: IChangeRange) => {
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
           @comment-click="onCommentClick"
+          @stage-line-click="onStageLineClick"
+          @discard-line-click="onDiscardLineClick"
+          @stage-hunk-click="onStageHunkClick"
+          @discard-hunk-click="onDiscardHunkClick"
           @expand-fold="expandFold"
         />
       </div>
@@ -922,6 +1058,10 @@ const handleDiscardHunk = async (change: IChangeRange) => {
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
           @comment-click="onCommentClick"
+          @stage-line-click="onStageLineClick"
+          @discard-line-click="onDiscardLineClick"
+          @stage-hunk-click="onStageHunkClick"
+          @discard-hunk-click="onDiscardHunkClick"
           @expand-fold="expandFold"
         />
       </div>
