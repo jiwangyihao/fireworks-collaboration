@@ -256,14 +256,21 @@ const onDiscardHunkClick = () => {
       'diff-row',
       rowClass,
       {
-        'row-selected': isSelected && selectedSide === 'RIGHT',
+        'row-selected': isSelected,
         'search-match': isSearchMatch,
         'search-current': isCurrentSearchMatch,
       },
     ]"
   >
     <div class="diff-side diff-side-before empty-side">
-      <div class="diff-gutter empty-gutter"></div>
+      <div
+        class="diff-gutter empty-gutter"
+        :class="{ 'gutter-hovered': isHovered }"
+        @mousedown.prevent="onGutterMouseDown('LEFT')"
+        @dblclick="onGutterDoubleClick('LEFT')"
+        @mouseenter="onGutterMouseEnter"
+        @mouseleave="onGutterMouseLeave"
+      ></div>
       <div class="diff-content empty-content"></div>
     </div>
     <div class="diff-side diff-side-after added-side">
@@ -332,7 +339,7 @@ const onDiscardHunkClick = () => {
       'diff-row',
       rowClass,
       {
-        'row-selected': isSelected && selectedSide === 'LEFT',
+        'row-selected': isSelected,
         'search-match': isSearchMatch,
         'search-current': isCurrentSearchMatch,
       },
@@ -396,7 +403,14 @@ const onDiscardHunkClick = () => {
       </div>
     </div>
     <div class="diff-side diff-side-after empty-side">
-      <div class="diff-gutter empty-gutter"></div>
+      <div
+        class="diff-gutter empty-gutter"
+        :class="{ 'gutter-hovered': isHovered }"
+        @mousedown.prevent="onGutterMouseDown('RIGHT')"
+        @dblclick="onGutterDoubleClick('RIGHT')"
+        @mouseenter="onGutterMouseEnter"
+        @mouseleave="onGutterMouseLeave"
+      ></div>
       <div class="diff-content empty-content"></div>
     </div>
   </div>

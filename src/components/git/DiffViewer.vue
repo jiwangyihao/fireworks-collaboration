@@ -401,7 +401,7 @@ const onGutterMouseLeave = (_index: number) => {
   }
 };
 
-/** 获取某行的行号（用于 comment-lines 事件） */
+/** 获取某行的行号（用于 comment-lines 事件）。如果指定侧没有行号，则返回 null */
 const getRowLineNumber = (
   row: DiffRow,
   side: "LEFT" | "RIGHT",
@@ -409,9 +409,9 @@ const getRowLineNumber = (
   if (row.type === DiffRowType.Context) {
     return side === "LEFT" ? row.beforeLineNumber : row.afterLineNumber;
   } else if (row.type === DiffRowType.Added) {
-    return row.data.lineNumber;
+    return side === "RIGHT" ? row.data.lineNumber : null;
   } else if (row.type === DiffRowType.Deleted) {
-    return row.data.lineNumber;
+    return side === "LEFT" ? row.data.lineNumber : null;
   } else if (row.type === DiffRowType.Modified) {
     return side === "LEFT"
       ? row.beforeData.lineNumber
@@ -433,8 +433,8 @@ const onCommentClick = (index: number, side: "LEFT" | "RIGHT") => {
     );
 
     if (index >= selStart && index <= selEnd) {
-      // 从选区中提取行号范围
-      const effectiveSide = selection.value.side;
+      // 因为允许跨左右选择整块，统一使用操作按钮所在的 side 计算行号
+      const effectiveSide = side;
       let startLine: number | null = null;
       let endLine: number | null = null;
 
@@ -443,8 +443,8 @@ const onCommentClick = (index: number, side: "LEFT" | "RIGHT") => {
         if (!row) continue;
         const ln = getRowLineNumber(row, effectiveSide);
         if (ln !== null) {
-          if (startLine === null) startLine = ln;
-          endLine = ln;
+          if (startLine === null || ln < startLine) startLine = ln;
+          if (endLine === null || ln > endLine) endLine = ln;
         }
       }
 
@@ -1167,6 +1167,7 @@ const onDiscardHunkClick = (hunkIndex: number) => {
             selection.active && !isDragging && index === selection.endIndex
           "
           @gutter-mousedown="onGutterMouseDown"
+          @gutter-dblclick="onGutterDoubleClick"
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
           @comment-click="onCommentClick"
