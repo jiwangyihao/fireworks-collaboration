@@ -122,6 +122,7 @@ const selection = ref<IDiffSelection>({
   active: false,
 });
 const isDragging = ref(false);
+const wasDragging = ref(false); // 用于防止 drag 结束后立刻触发 click 清除
 const hoveredRowIndex = ref(-1);
 
 // === 搜索功能 ===
@@ -252,6 +253,12 @@ watch(searchQuery, () => {
 
 /** 点击容器（非 gutter 区域）时清除选中 */
 const onContainerClick = (e: MouseEvent) => {
+  if (wasDragging.value) {
+    // 刚刚结束拖拽，不要清除选中
+    wasDragging.value = false;
+    return;
+  }
+
   const target = e.target as HTMLElement;
   // 如果点击的是 gutter 或 gutter 内的子元素，不清除
   if (target.closest(".diff-gutter")) return;
@@ -282,30 +289,52 @@ const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
     active: true,
   };
   isDragging.value = true;
+  wasDragging.value = false;
 
   const onMouseMove = (e: MouseEvent) => {
     if (!isDragging.value) return;
-    const container = scrollContainerRef.value;
-    if (!container) return;
 
-    const rect = container.getBoundingClientRect();
-    const y = e.clientY - rect.top + container.scrollTop;
-    const rowHeight = 20;
-    const targetIndex = Math.max(
-      0,
-      Math.min(rows.value.length - 1, Math.floor(y / rowHeight)),
-    );
+    // 如果鼠标划动超过几像素，认为发生了真实的拖拽
+    wasDragging.value = true;
 
-    selection.value = {
-      ...selection.value,
-      endIndex: targetIndex,
-    };
+    // 当鼠标移动到了具体的行上（利用 hoveredRowIndex 更精准跟手）
+    let targetIndex = hoveredRowIndex.value;
+
+    // 如果未 hover 到特定行（比如鼠标在组件外），还是通过坐标计算
+    if (targetIndex === -1) {
+      const container = scrollContainerRef.value;
+      if (!container) return;
+
+      const rect = container.getBoundingClientRect();
+      const y = e.clientY - rect.top + container.scrollTop;
+      const rowHeight = 20;
+
+      // 判断 y 是否在容器内（比如拉过了顶部/底部），如果是则按坐标算
+      targetIndex = Math.max(
+        0,
+        Math.min(rows.value.length - 1, Math.floor(y / rowHeight)),
+      );
+    }
+
+    if (targetIndex >= 0 && targetIndex < rows.value.length) {
+      selection.value = {
+        ...selection.value,
+        endIndex: targetIndex,
+      };
+    }
   };
 
   const onMouseUp = () => {
     isDragging.value = false;
     document.removeEventListener("mousemove", onMouseMove);
     document.removeEventListener("mouseup", onMouseUp);
+
+    // 如果发生了拖拽，一小段时间后重置 wasDragging 避免影响正常点击
+    if (wasDragging.value) {
+      setTimeout(() => {
+        wasDragging.value = false;
+      }, 0);
+    }
   };
 
   document.addEventListener("mousemove", onMouseMove);
@@ -314,10 +343,19 @@ const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
 
 const onGutterMouseEnter = (index: number) => {
   hoveredRowIndex.value = index;
+  if (isDragging.value) {
+    wasDragging.value = true;
+    selection.value = {
+      ...selection.value,
+      endIndex: index,
+    };
+  }
 };
 
 const onGutterMouseLeave = (_index: number) => {
-  hoveredRowIndex.value = -1;
+  if (!isDragging.value) {
+    hoveredRowIndex.value = -1;
+  }
 };
 
 /** 获取某行的行号（用于 comment-lines 事件） */
