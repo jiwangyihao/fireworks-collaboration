@@ -127,7 +127,11 @@ const onDiscardHunkClick = () => {
   >
     <div class="diff-side diff-side-before hunk-side">
       <div class="diff-gutter hunk-gutter">
-        <div v-if="showStaging && isHovered" class="gutter-actions">
+        <div
+          v-if="showStaging && isHovered"
+          class="gutter-actions"
+          @mousedown.stop
+        >
           <button
             v-if="!isStaged"
             class="gutter-action-btn action-stage"
@@ -190,6 +194,7 @@ const onDiscardHunkClick = () => {
         <div
           v-if="isHovered && (showComments || showStaging)"
           class="gutter-actions"
+          @mousedown.stop
         >
           <button
             v-if="showComments"
@@ -219,6 +224,7 @@ const onDiscardHunkClick = () => {
         <div
           v-if="isHovered && (showComments || showStaging)"
           class="gutter-actions"
+          @mousedown.stop
         >
           <button
             v-if="showComments"
@@ -269,6 +275,7 @@ const onDiscardHunkClick = () => {
             (isHovered || showActionsOnSelect) && (showComments || showStaging)
           "
           class="gutter-actions"
+          @mousedown.stop
         >
           <button
             v-if="showComments"
@@ -339,6 +346,7 @@ const onDiscardHunkClick = () => {
             (isHovered || showActionsOnSelect) && (showComments || showStaging)
           "
           class="gutter-actions"
+          @mousedown.stop
         >
           <button
             v-if="showComments"
@@ -413,6 +421,7 @@ const onDiscardHunkClick = () => {
             (isHovered || showActionsOnSelect) && (showComments || showStaging)
           "
           class="gutter-actions"
+          @mousedown.stop
         >
           <button
             v-if="showComments"
@@ -472,6 +481,7 @@ const onDiscardHunkClick = () => {
             (isHovered || showActionsOnSelect) && (showComments || showStaging)
           "
           class="gutter-actions"
+          @mousedown.stop
         >
           <button
             v-if="showComments"
