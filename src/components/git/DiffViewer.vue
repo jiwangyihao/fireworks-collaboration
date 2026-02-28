@@ -11,6 +11,7 @@ import { useVirtualizer } from "@tanstack/vue-virtual";
 import { useGitStore } from "../../stores/git";
 import {
   parseDiff,
+  parseUnifiedDiff,
   getLineNumberWidth,
   type ParsedDiff,
 } from "./diff/diff-parser";
@@ -25,6 +26,8 @@ import DiffRowComponent from "./diff/DiffRow.vue";
 const props = defineProps<{
   original: string;
   modified: string;
+  /** Git 后端输出的 unified diff 字符串（优先使用，保证与 Git 结果一致） */
+  unifiedDiff?: string;
   path?: string;
   isStaged?: boolean;
   /** 是否显示行级评论按钮（PR 审查场景） */
@@ -49,6 +52,11 @@ const scrollContainerRef = ref<HTMLElement | null>(null);
 
 // === 解析 Diff ===
 const parsedDiff = computed<ParsedDiff>(() => {
+  // 优先使用 Git 后端输出的 unified diff（与 Git 结果完全一致）
+  if (props.unifiedDiff) {
+    return parseUnifiedDiff(props.unifiedDiff);
+  }
+  // 回退：前端计算 diff（用于调试页面等非 Git 场景）
   return parseDiff(props.original, props.modified);
 });
 

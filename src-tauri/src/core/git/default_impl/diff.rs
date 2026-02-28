@@ -51,10 +51,14 @@ pub fn git_diff(repo_path: &str, path: Option<String>, staged: bool) -> Result<S
         match origin {
             '+' | '-' | ' ' => {
                 diff_output.push(origin as u8);
+                diff_output.extend_from_slice(line.content());
+            }
+            'H' => {
+                // Hunk header — 输出原始内容（已包含 @@ 标记）
+                diff_output.extend_from_slice(line.content());
             }
             _ => {}
         }
-        diff_output.extend_from_slice(line.content());
         true
     })
     .map_err(|e| {
@@ -232,10 +236,14 @@ pub fn git_diff_commit(repo_path: &str, hash: &str, path: &str) -> Result<String
         match origin {
             '+' | '-' | ' ' => {
                 diff_output.push(origin as u8);
+                diff_output.extend_from_slice(line.content());
+            }
+            'H' => {
+                // Hunk header — 输出原始内容（已包含 @@ 标记）
+                diff_output.extend_from_slice(line.content());
             }
             _ => {}
         }
-        diff_output.extend_from_slice(line.content());
         true
     })
     .map_err(|e| {

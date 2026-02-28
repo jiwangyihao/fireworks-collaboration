@@ -374,3 +374,155 @@ function foldContextRows(rows: DiffRow[]): DiffRow[] {
 export function getLineNumberWidth(maxLineNumber: number): number {
   return Math.max(3, String(maxLineNumber).length);
 }
+
+/**
+ * 解析 Git 后端输出的 unified diff 字符串
+ *
+ * 格式示例：
+ * ```
+ * @@ -1,5 +1,7 @@
+ *  context line
+ * -deleted line
+ * +added line
+ *  context line
+ * ```
+ *
+ * 输出格式与 parseDiff 完全一致的 ParsedDiff
+ */
+export function parseUnifiedDiff(unifiedDiff: string): ParsedDiff {
+  if (!unifiedDiff || !unifiedDiff.trim()) {
+    return { rows: [], changes: [], maxLineNumber: 0 };
+  }
+
+  const lines = unifiedDiff.split("\n");
+  const rows: DiffRow[] = [];
+  const changes: IChangeRange[] = [];
+  let maxLineNumber = 0;
+
+  // 当前 hunk 的行号追踪
+  let origLine = 0;
+  let modLine = 0;
+
+  // 暂存连续的 delete 和 add 行
+  let pendingDeletes: LineData[] = [];
+  let pendingAdds: LineData[] = [];
+
+  const flushPending = () => {
+    if (pendingDeletes.length === 0 && pendingAdds.length === 0) return;
+
+    // 记录变更块范围
+    changes.push({
+      originalStartLine:
+        pendingDeletes.length > 0 ? pendingDeletes[0].lineNumber : 0,
+      originalEndLine:
+        pendingDeletes.length > 0
+          ? pendingDeletes[pendingDeletes.length - 1].lineNumber
+          : 0,
+      modifiedStartLine: pendingAdds.length > 0 ? pendingAdds[0].lineNumber : 0,
+      modifiedEndLine:
+        pendingAdds.length > 0
+          ? pendingAdds[pendingAdds.length - 1].lineNumber
+          : 0,
+    });
+
+    // 使用 LCS 智能配对
+    const paired = smartPairLines(pendingDeletes, pendingAdds);
+
+    for (const item of paired) {
+      if (item.type === "modified") {
+        const modifiedRow: IDiffRowModified = {
+          type: DiffRowType.Modified,
+          beforeData: {
+            content: item.del!.content,
+            lineNumber: item.del!.lineNumber,
+          },
+          afterData: {
+            content: item.add!.content,
+            lineNumber: item.add!.lineNumber,
+          },
+        };
+        rows.push(modifiedRow);
+      } else if (item.type === "deleted") {
+        const deletedRow: IDiffRowDeleted = {
+          type: DiffRowType.Deleted,
+          data: {
+            content: item.del!.content,
+            lineNumber: item.del!.lineNumber,
+          },
+        };
+        rows.push(deletedRow);
+      } else {
+        const addedRow: IDiffRowAdded = {
+          type: DiffRowType.Added,
+          data: {
+            content: item.add!.content,
+            lineNumber: item.add!.lineNumber,
+          },
+        };
+        rows.push(addedRow);
+      }
+    }
+
+    pendingDeletes = [];
+    pendingAdds = [];
+  };
+
+  for (const line of lines) {
+    // 解析 hunk header
+    const hunkMatch = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (hunkMatch) {
+      // 先 flush 上一个 hunk 的 pending
+      flushPending();
+
+      origLine = parseInt(hunkMatch[1], 10);
+      modLine = parseInt(hunkMatch[3], 10);
+      const oldLines = hunkMatch[2] ? parseInt(hunkMatch[2], 10) : 1;
+      const newLines = hunkMatch[4] ? parseInt(hunkMatch[4], 10) : 1;
+
+      const hunkRow: IDiffRowHunk = {
+        type: DiffRowType.Hunk,
+        header: `@@ -${origLine},${oldLines} +${modLine},${newLines} @@`,
+      };
+      rows.push(hunkRow);
+      continue;
+    }
+
+    // 空行末尾不处理
+    if (line === "" && lines.indexOf(line) === lines.length - 1) {
+      continue;
+    }
+
+    const prefix = line[0];
+    const content = line.substring(1);
+
+    if (prefix === "-") {
+      pendingDeletes.push({ content, lineNumber: origLine });
+      maxLineNumber = Math.max(maxLineNumber, origLine);
+      origLine++;
+    } else if (prefix === "+") {
+      pendingAdds.push({ content, lineNumber: modLine });
+      maxLineNumber = Math.max(maxLineNumber, modLine);
+      modLine++;
+    } else if (prefix === " ") {
+      // 上下文行：先 flush pending
+      flushPending();
+
+      const contextRow: IDiffRowContext = {
+        type: DiffRowType.Context,
+        beforeLineNumber: origLine,
+        afterLineNumber: modLine,
+        content,
+      };
+      rows.push(contextRow);
+      maxLineNumber = Math.max(maxLineNumber, origLine, modLine);
+      origLine++;
+      modLine++;
+    }
+    // 跳过其他类型的行（如 '\\' 表示 no newline at end of file）
+  }
+
+  // 最后 flush
+  flushPending();
+
+  return { rows: foldContextRows(rows), changes, maxLineNumber };
+}

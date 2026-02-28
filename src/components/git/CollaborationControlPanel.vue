@@ -31,6 +31,7 @@ const selectedFile = ref<string | null>(null);
 const selectedFileStaged = ref<boolean>(false);
 const originalContent = ref("");
 const modifiedContent = ref("");
+const diffContent = ref("");
 const syncing = ref(false);
 
 // Computed
@@ -61,6 +62,7 @@ const handleSelectFile = async (path: string, staged: boolean) => {
     selectedFile.value = null;
     originalContent.value = "";
     modifiedContent.value = "";
+    diffContent.value = "";
     return;
   }
 
@@ -69,6 +71,11 @@ const handleSelectFile = async (path: string, staged: boolean) => {
 
   originalContent.value = "";
   modifiedContent.value = "";
+  diffContent.value = "";
+
+  // 获取 Git 原生 diff（与 git diff 命令一致）
+  await gitStore.loadDiff(path, staged);
+  diffContent.value = gitStore.diffContent;
 
   if (staged) {
     try {
@@ -320,6 +327,7 @@ const selectedCommitFile = computed(() => {
             :selected-file-staged="selectedFileStaged"
             :original-content="originalContent"
             :modified-content="modifiedContent"
+            :diff-content="diffContent"
             @discarded="handleDiscarded"
             @staged="handleDiscarded"
             @unstaged="handleDiscarded"

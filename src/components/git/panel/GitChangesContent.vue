@@ -14,6 +14,8 @@ const props = defineProps<{
   selectedFileStaged: boolean;
   originalContent: string;
   modifiedContent: string;
+  /** Git 后端输出的 unified diff 字符串 */
+  diffContent?: string;
 }>();
 
 const emit = defineEmits<{
@@ -32,6 +34,7 @@ const handleUnstaged = () => emit("unstaged");
     <DiffViewer
       :original="originalContent"
       :modified="modifiedContent"
+      :unified-diff="diffContent"
       :path="selectedFile || undefined"
       :is-staged="selectedFileStaged"
       :show-staging="true"
