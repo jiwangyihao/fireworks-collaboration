@@ -144,14 +144,19 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
         <span class="line-number">{{
           formatLineNumber(row.beforeLineNumber)
         }}</span>
-        <button
-          v-if="showComments && isHovered"
-          class="comment-btn"
-          title="评论"
-          @click.stop="onCommentClick('LEFT')"
+        <div
+          v-if="isHovered && (showComments || showStaging)"
+          class="gutter-actions"
         >
-          +
-        </button>
+          <button
+            v-if="showComments"
+            class="gutter-action-btn action-comment"
+            title="评论"
+            @click.stop="onCommentClick('LEFT')"
+          >
+            +
+          </button>
+        </div>
       </div>
       <div class="diff-content">
         <pre><code>{{ row.content }}</code></pre>
@@ -168,14 +173,19 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
         <span class="line-number">{{
           formatLineNumber(row.afterLineNumber)
         }}</span>
-        <button
-          v-if="showComments && isHovered"
-          class="comment-btn"
-          title="评论"
-          @click.stop="onCommentClick('RIGHT')"
+        <div
+          v-if="isHovered && (showComments || showStaging)"
+          class="gutter-actions"
         >
-          +
-        </button>
+          <button
+            v-if="showComments"
+            class="gutter-action-btn action-comment"
+            title="评论"
+            @click.stop="onCommentClick('RIGHT')"
+          >
+            +
+          </button>
+        </div>
       </div>
       <div class="diff-content">
         <pre><code>{{ row.content }}</code></pre>
@@ -211,38 +221,43 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
         <span class="line-number">{{
           formatLineNumber(row.data.lineNumber)
         }}</span>
-        <button
-          v-if="showComments && isHovered"
-          class="comment-btn"
-          title="评论"
-          @click.stop="onCommentClick('RIGHT')"
+        <div
+          v-if="isHovered && (showComments || showStaging)"
+          class="gutter-actions"
         >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn stage-btn"
-          title="暂存此行"
-          @click.stop="onStageLineClick('RIGHT')"
-        >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn discard-btn"
-          title="丢弃此行"
-          @click.stop="onDiscardLineClick('RIGHT')"
-        >
-          ×
-        </button>
-        <button
-          v-if="showStaging && isHovered && isStaged"
-          class="stage-line-btn unstage-btn"
-          title="取消暂存此行"
-          @click.stop="onStageLineClick('RIGHT')"
-        >
-          −
-        </button>
+          <button
+            v-if="showComments"
+            class="gutter-action-btn action-comment"
+            title="评论"
+            @click.stop="onCommentClick('RIGHT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-stage"
+            title="暂存此行"
+            @click.stop="onStageLineClick('RIGHT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-discard"
+            title="丢弃此行"
+            @click.stop="onDiscardLineClick('RIGHT')"
+          >
+            ×
+          </button>
+          <button
+            v-if="showStaging && isStaged"
+            class="gutter-action-btn action-unstage"
+            title="取消暂存此行"
+            @click.stop="onStageLineClick('RIGHT')"
+          >
+            −
+          </button>
+        </div>
       </div>
       <div class="diff-content added-content">
         <pre><code>{{ row.data.content }}</code></pre>
@@ -274,38 +289,43 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
         <span class="line-number">{{
           formatLineNumber(row.data.lineNumber)
         }}</span>
-        <button
-          v-if="showComments && isHovered"
-          class="comment-btn"
-          title="评论"
-          @click.stop="onCommentClick('LEFT')"
+        <div
+          v-if="isHovered && (showComments || showStaging)"
+          class="gutter-actions"
         >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn stage-btn"
-          title="暂存此行"
-          @click.stop="onStageLineClick('LEFT')"
-        >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn discard-btn"
-          title="丢弃此行"
-          @click.stop="onDiscardLineClick('LEFT')"
-        >
-          ×
-        </button>
-        <button
-          v-if="showStaging && isHovered && isStaged"
-          class="stage-line-btn unstage-btn"
-          title="取消暂存此行"
-          @click.stop="onStageLineClick('LEFT')"
-        >
-          −
-        </button>
+          <button
+            v-if="showComments"
+            class="gutter-action-btn action-comment"
+            title="评论"
+            @click.stop="onCommentClick('LEFT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-stage"
+            title="暂存此行"
+            @click.stop="onStageLineClick('LEFT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-discard"
+            title="丢弃此行"
+            @click.stop="onDiscardLineClick('LEFT')"
+          >
+            ×
+          </button>
+          <button
+            v-if="showStaging && isStaged"
+            class="gutter-action-btn action-unstage"
+            title="取消暂存此行"
+            @click.stop="onStageLineClick('LEFT')"
+          >
+            −
+          </button>
+        </div>
       </div>
       <div class="diff-content deleted-content">
         <pre><code>{{ row.data.content }}</code></pre>
@@ -341,38 +361,43 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
         <span class="line-number">{{
           formatLineNumber(row.beforeData.lineNumber)
         }}</span>
-        <button
-          v-if="showComments && isHovered"
-          class="comment-btn"
-          title="评论"
-          @click.stop="onCommentClick('LEFT')"
+        <div
+          v-if="isHovered && (showComments || showStaging)"
+          class="gutter-actions"
         >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn stage-btn"
-          title="暂存此行"
-          @click.stop="onStageLineClick('LEFT')"
-        >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn discard-btn"
-          title="丢弃此行"
-          @click.stop="onDiscardLineClick('LEFT')"
-        >
-          ×
-        </button>
-        <button
-          v-if="showStaging && isHovered && isStaged"
-          class="stage-line-btn unstage-btn"
-          title="取消暂存此行"
-          @click.stop="onStageLineClick('LEFT')"
-        >
-          −
-        </button>
+          <button
+            v-if="showComments"
+            class="gutter-action-btn action-comment"
+            title="评论"
+            @click.stop="onCommentClick('LEFT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-stage"
+            title="暂存此行"
+            @click.stop="onStageLineClick('LEFT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-discard"
+            title="丢弃此行"
+            @click.stop="onDiscardLineClick('LEFT')"
+          >
+            ×
+          </button>
+          <button
+            v-if="showStaging && isStaged"
+            class="gutter-action-btn action-unstage"
+            title="取消暂存此行"
+            @click.stop="onStageLineClick('LEFT')"
+          >
+            −
+          </button>
+        </div>
       </div>
       <div class="diff-content deleted-content">
         <pre><code><template v-if="inlineDiff"><span
@@ -393,38 +418,43 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
         <span class="line-number">{{
           formatLineNumber(row.afterData.lineNumber)
         }}</span>
-        <button
-          v-if="showComments && isHovered"
-          class="comment-btn"
-          title="评论"
-          @click.stop="onCommentClick('RIGHT')"
+        <div
+          v-if="isHovered && (showComments || showStaging)"
+          class="gutter-actions"
         >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn stage-btn"
-          title="暂存此行"
-          @click.stop="onStageLineClick('RIGHT')"
-        >
-          +
-        </button>
-        <button
-          v-if="showStaging && isHovered && !isStaged"
-          class="stage-line-btn discard-btn"
-          title="丢弃此行"
-          @click.stop="onDiscardLineClick('RIGHT')"
-        >
-          ×
-        </button>
-        <button
-          v-if="showStaging && isHovered && isStaged"
-          class="stage-line-btn unstage-btn"
-          title="取消暂存此行"
-          @click.stop="onStageLineClick('RIGHT')"
-        >
-          −
-        </button>
+          <button
+            v-if="showComments"
+            class="gutter-action-btn action-comment"
+            title="评论"
+            @click.stop="onCommentClick('RIGHT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-stage"
+            title="暂存此行"
+            @click.stop="onStageLineClick('RIGHT')"
+          >
+            +
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-discard"
+            title="丢弃此行"
+            @click.stop="onDiscardLineClick('RIGHT')"
+          >
+            ×
+          </button>
+          <button
+            v-if="showStaging && isStaged"
+            class="gutter-action-btn action-unstage"
+            title="取消暂存此行"
+            @click.stop="onStageLineClick('RIGHT')"
+          >
+            −
+          </button>
+        </div>
       </div>
       <div class="diff-content added-content">
         <pre><code><template v-if="inlineDiff"><span
@@ -686,43 +716,22 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
   background-color: var(--diff-hover-bg) !important;
 }
 
-/* === 评论按钮 === */
-.comment-btn {
+/* === Gutter 操作按钮容器 === */
+.gutter-actions {
   position: absolute;
   left: 2px;
   top: 50%;
   transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background-color: var(--diff-comment-btn-bg);
-  color: white;
-  font-size: 12px;
-  font-weight: bold;
-  line-height: 1;
-  cursor: pointer;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-  transition: transform 0.1s ease;
+  flex-direction: row;
+  gap: 2px;
   z-index: 10;
 }
 
-.comment-btn:hover {
-  transform: translateY(-50%) scale(1.15);
-  background-color: var(--diff-comment-btn-hover-bg);
-}
-
-/* === 行级暂存按钮 === */
-.stage-line-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
+/* === 统一操作按钮基础样式 === */
+.gutter-action-btn {
+  width: 16px;
+  height: 16px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -735,40 +744,50 @@ const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
   align-items: center;
   justify-content: center;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
-  transition: transform 0.1s ease;
-  z-index: 10;
+  transition:
+    transform 0.1s ease,
+    filter 0.1s ease;
+  flex-shrink: 0;
 }
 
-/* 暂存按钮：第一个位置 */
-.stage-btn {
-  left: 2px;
+.gutter-action-btn:hover {
+  transform: scale(1.2);
+  filter: brightness(0.9);
+}
+
+/* 评论按钮 - 蓝色 */
+.action-comment {
+  background-color: var(--diff-comment-btn-bg, #0969da);
+}
+
+.action-comment:hover {
+  background-color: var(--diff-comment-btn-hover-bg, #0550ae);
+}
+
+/* 暂存按钮 - 绿色 */
+.action-stage {
   background-color: #2da44e;
 }
 
-.stage-btn:hover {
-  transform: translateY(-50%) scale(1.2);
+.action-stage:hover {
   background-color: #1a7f37;
 }
 
-/* 丢弃按钮：第二个位置，紧挨暂存按钮 */
-.discard-btn {
-  left: 18px;
+/* 丢弃按钮 - 红色 */
+.action-discard {
   background-color: #cf222e;
 }
 
-.discard-btn:hover {
-  transform: translateY(-50%) scale(1.2);
+.action-discard:hover {
   background-color: #a40e26;
 }
 
-/* 取消暂存按钮：居中位置 */
-.unstage-btn {
-  left: 2px;
+/* 取消暂存按钮 - 橙色 */
+.action-unstage {
   background-color: #bf8700;
 }
 
-.unstage-btn:hover {
-  transform: translateY(-50%) scale(1.2);
+.action-unstage:hover {
   background-color: #9a6700;
 }
 
