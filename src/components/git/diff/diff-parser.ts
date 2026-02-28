@@ -389,12 +389,16 @@ export function getLineNumberWidth(maxLineNumber: number): number {
  *
  * 输出格式与 parseDiff 完全一致的 ParsedDiff
  */
-export function parseUnifiedDiff(unifiedDiff: string): ParsedDiff {
+export function parseUnifiedDiff(
+  unifiedDiff: string,
+  originalText?: string,
+): ParsedDiff {
   if (!unifiedDiff || !unifiedDiff.trim()) {
     return { rows: [], changes: [], maxLineNumber: 0 };
   }
 
   const lines = unifiedDiff.split("\n");
+  const originalLines = originalText ? originalText.split(/\r?\n/) : [];
   const rows: DiffRow[] = [];
   const changes: IChangeRange[] = [];
   let maxLineNumber = 0;
@@ -468,22 +472,47 @@ export function parseUnifiedDiff(unifiedDiff: string): ParsedDiff {
   };
 
   for (const line of lines) {
-    // 解析 hunk header
     const hunkMatch = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunkMatch) {
       // 先 flush 上一个 hunk 的 pending
       flushPending();
 
-      origLine = parseInt(hunkMatch[1], 10);
-      modLine = parseInt(hunkMatch[3], 10);
-      const oldLines = hunkMatch[2] ? parseInt(hunkMatch[2], 10) : 1;
-      const newLines = hunkMatch[4] ? parseInt(hunkMatch[4], 10) : 1;
+      const nextOrigLine = parseInt(hunkMatch[1], 10);
+      const nextModLine = parseInt(hunkMatch[3], 10);
 
-      const hunkRow: IDiffRowHunk = {
-        type: DiffRowType.Hunk,
-        header: `@@ -${origLine},${oldLines} +${modLine},${newLines} @@`,
-      };
-      rows.push(hunkRow);
+      // 如果有 originalText，填充上个变更块和当前变更块之间的未修改内容
+      if (originalLines.length > 0) {
+        const gapStartOrig = origLine === 0 ? 1 : origLine;
+        const gapStartMod = modLine === 0 ? 1 : modLine;
+
+        if (nextOrigLine > gapStartOrig) {
+          for (let i = gapStartOrig; i < nextOrigLine; i++) {
+            rows.push({
+              type: DiffRowType.Context,
+              beforeLineNumber: i,
+              afterLineNumber: gapStartMod + (i - gapStartOrig),
+              content: originalLines[i - 1] ?? "",
+            });
+            maxLineNumber = Math.max(
+              maxLineNumber,
+              i,
+              gapStartMod + (i - gapStartOrig),
+            );
+          }
+        }
+      } else {
+        // 如果没有完整的原始内容，回退到使用单纯的 Hunk 占位符
+        const oldLines = hunkMatch[2] ? parseInt(hunkMatch[2], 10) : 1;
+        const newLines = hunkMatch[4] ? parseInt(hunkMatch[4], 10) : 1;
+        const hunkRow: IDiffRowHunk = {
+          type: DiffRowType.Hunk,
+          header: `@@ -${nextOrigLine},${oldLines} +${nextModLine},${newLines} @@`,
+        };
+        rows.push(hunkRow);
+      }
+
+      origLine = nextOrigLine;
+      modLine = nextModLine;
       continue;
     }
 
@@ -523,6 +552,30 @@ export function parseUnifiedDiff(unifiedDiff: string): ParsedDiff {
 
   // 最后 flush
   flushPending();
+
+  // 补齐到文件结尾的无变更内容
+  if (
+    originalLines.length > 0 &&
+    origLine > 0 &&
+    origLine <= originalLines.length
+  ) {
+    const gapStartOrig = origLine;
+    const gapStartMod = modLine;
+
+    for (let i = gapStartOrig; i <= originalLines.length; i++) {
+      rows.push({
+        type: DiffRowType.Context,
+        beforeLineNumber: i,
+        afterLineNumber: gapStartMod + (i - gapStartOrig),
+        content: originalLines[i - 1] ?? "",
+      });
+      maxLineNumber = Math.max(
+        maxLineNumber,
+        i,
+        gapStartMod + (i - gapStartOrig),
+      );
+    }
+  }
 
   return { rows: foldContextRows(rows), changes, maxLineNumber };
 }
