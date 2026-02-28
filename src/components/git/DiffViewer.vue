@@ -146,6 +146,130 @@ const overlayButtons = computed<OverlayButton[]>(() => {
   return buttons;
 });
 
+// === 搜索功能 ===
+const searchVisible = ref(false);
+const searchQuery = ref("");
+const searchInputRef = ref<HTMLInputElement | null>(null);
+const currentMatchIndex = ref(0);
+
+/** 搜索匹配项：返回匹配行的索引 */
+const searchMatches = computed<number[]>(() => {
+  const query = searchQuery.value.trim().toLowerCase();
+  if (!query) return [];
+
+  const matches: number[] = [];
+  const allRows = rows.value;
+
+  for (let i = 0; i < allRows.length; i++) {
+    const row = allRows[i];
+    let content = "";
+
+    if (row.type === DiffRowType.Context) {
+      content = row.content;
+    } else if (row.type === DiffRowType.Added) {
+      content = row.data.content;
+    } else if (row.type === DiffRowType.Deleted) {
+      content = row.data.content;
+    } else if (row.type === DiffRowType.Modified) {
+      content = row.beforeData.content + " " + row.afterData.content;
+    } else if (row.type === DiffRowType.Hunk) {
+      content = row.header;
+    }
+
+    if (content.toLowerCase().includes(query)) {
+      matches.push(i);
+    }
+  }
+
+  return matches;
+});
+
+const searchMatchCount = computed(() => searchMatches.value.length);
+
+/** 当前高亮的匹配行索引 */
+const currentMatchRowIndex = computed(() => {
+  if (searchMatches.value.length === 0) return -1;
+  const idx = currentMatchIndex.value % searchMatches.value.length;
+  return searchMatches.value[idx];
+});
+
+/** 某行是否是搜索匹配行 */
+const isSearchMatch = (index: number): boolean => {
+  return searchMatches.value.includes(index);
+};
+
+/** 某行是否是当前高亮的搜索匹配行 */
+const isCurrentSearchMatch = (index: number): boolean => {
+  return currentMatchRowIndex.value === index;
+};
+
+/** 跳转到下一个匹配 */
+const goToNextMatch = () => {
+  if (searchMatches.value.length === 0) return;
+  currentMatchIndex.value =
+    (currentMatchIndex.value + 1) % searchMatches.value.length;
+  scrollToMatch();
+};
+
+/** 跳转到上一个匹配 */
+const goToPrevMatch = () => {
+  if (searchMatches.value.length === 0) return;
+  currentMatchIndex.value =
+    (currentMatchIndex.value - 1 + searchMatches.value.length) %
+    searchMatches.value.length;
+  scrollToMatch();
+};
+
+/** 滚动到当前匹配行 */
+const scrollToMatch = () => {
+  const rowIdx = currentMatchRowIndex.value;
+  if (rowIdx < 0) return;
+
+  const container = scrollContainerRef.value;
+  if (!container) return;
+
+  const rowHeight = 20;
+  const targetTop = rowIdx * rowHeight;
+  const containerHeight = container.clientHeight;
+
+  // 将匹配行滚动到容器中间
+  container.scrollTop = Math.max(0, targetTop - containerHeight / 2);
+};
+
+/** 打开搜索栏 */
+const openSearch = () => {
+  searchVisible.value = true;
+  // 下一帧聚焦输入框
+  setTimeout(() => {
+    searchInputRef.value?.focus();
+    searchInputRef.value?.select();
+  }, 50);
+};
+
+/** 关闭搜索栏 */
+const closeSearch = () => {
+  searchVisible.value = false;
+  searchQuery.value = "";
+  currentMatchIndex.value = 0;
+};
+
+/** 监听 Ctrl+F */
+const handleKeyDown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "f") {
+    e.preventDefault();
+    e.stopPropagation();
+    openSearch();
+  }
+  if (e.key === "Escape" && searchVisible.value) {
+    closeSearch();
+  }
+};
+
+// 搜索 query 变化时重置索引
+watch(searchQuery, () => {
+  currentMatchIndex.value = 0;
+});
+
 // === Gutter 交互 ===
 const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
   // 允许任意行被选中（Hunk 除外）
@@ -808,7 +932,38 @@ const handleSelectionDiscard = () => {
     ref="containerRef"
     class="h-full w-full diff-viewer-container relative"
     :style="{ backgroundColor: 'var(--diff-bg, #ffffff)' }"
+    tabindex="0"
+    @keydown="handleKeyDown"
   >
+    <!-- 搜索栏 -->
+    <div v-if="searchVisible" class="diff-search-bar">
+      <input
+        ref="searchInputRef"
+        v-model="searchQuery"
+        class="diff-search-input"
+        placeholder="搜索 diff 内容..."
+        @keydown.enter.prevent="goToNextMatch"
+        @keydown.shift.enter.prevent="goToPrevMatch"
+        @keydown.escape="closeSearch"
+      />
+      <span class="diff-search-count">
+        <template v-if="searchQuery && searchMatchCount > 0">
+          {{ (currentMatchIndex % searchMatchCount) + 1 }} /
+          {{ searchMatchCount }}
+        </template>
+        <template v-else-if="searchQuery"> 无匹配 </template>
+      </span>
+      <button class="diff-search-nav-btn" title="上一个" @click="goToPrevMatch">
+        ↑
+      </button>
+      <button class="diff-search-nav-btn" title="下一个" @click="goToNextMatch">
+        ↓
+      </button>
+      <button class="diff-search-close-btn" title="关闭" @click="closeSearch">
+        ✕
+      </button>
+    </div>
+
     <!-- 空状态 -->
     <div
       v-if="rows.length === 0"
@@ -834,6 +989,8 @@ const handleSelectionDiscard = () => {
           :is-selected="isRowSelected(vRow.index)"
           :selected-side="selection.side"
           :is-hovered="hoveredRowIndex === vRow.index"
+          :is-search-match="isSearchMatch(vRow.index)"
+          :is-current-search-match="isCurrentSearchMatch(vRow.index)"
           :style="{
             position: 'absolute',
             top: 0,
@@ -860,6 +1017,8 @@ const handleSelectionDiscard = () => {
           :is-selected="isRowSelected(index)"
           :selected-side="selection.side"
           :is-hovered="hoveredRowIndex === index"
+          :is-search-match="isSearchMatch(index)"
+          :is-current-search-match="isCurrentSearchMatch(index)"
           @gutter-mousedown="onGutterMouseDown"
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
@@ -1013,5 +1172,65 @@ const handleSelectionDiscard = () => {
   filter: brightness(0.85);
   transform: scale(1.15);
   z-index: 51;
+}
+
+/* === 搜索栏 === */
+.diff-search-bar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--diff-gutter-bg, #ffffff);
+  border-bottom: 1px solid var(--diff-border, #d0d7de);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+}
+
+.diff-search-input {
+  flex: 1;
+  max-width: 300px;
+  padding: 4px 8px;
+  border: 1px solid var(--diff-border, #d0d7de);
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  background: var(--diff-bg, #ffffff);
+  color: var(--diff-text, #1f2328);
+  outline: none;
+}
+
+.diff-search-input:focus {
+  border-color: var(--diff-comment-btn-bg, #0969da);
+  box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.2);
+}
+
+.diff-search-count {
+  font-size: 11px;
+  color: var(--diff-gutter-color, rgba(31, 35, 40, 0.5));
+  min-width: 60px;
+  text-align: center;
+}
+
+.diff-search-nav-btn,
+.diff-search-close-btn {
+  background: none;
+  border: 1px solid var(--diff-border, #d0d7de);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--diff-text, #1f2328);
+  transition: background 0.15s;
+}
+
+.diff-search-nav-btn:hover,
+.diff-search-close-btn:hover {
+  background: var(--diff-gutter-hover, rgba(9, 105, 218, 0.1));
+}
+
+.diff-viewer-container:focus {
+  outline: none;
 }
 </style>

@@ -22,6 +22,10 @@ const props = defineProps<{
   selectedSide?: "LEFT" | "RIGHT";
   /** 此行是否被 hover（gutter 区域） */
   isHovered: boolean;
+  /** 此行是否匹配搜索 */
+  isSearchMatch?: boolean;
+  /** 此行是否是当前搜索焦点 */
+  isCurrentSearchMatch?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -81,7 +85,14 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 
 <template>
   <!-- Hunk 分隔行 -->
-  <div v-if="row.type === DiffRowType.Hunk" :class="['diff-row', rowClass]">
+  <div
+    v-if="row.type === DiffRowType.Hunk"
+    :class="[
+      'diff-row',
+      rowClass,
+      { 'search-match': isSearchMatch, 'search-current': isCurrentSearchMatch },
+    ]"
+  >
     <div class="diff-side diff-side-before hunk-side">
       <div class="diff-gutter hunk-gutter">...</div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
@@ -95,7 +106,15 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   <!-- Context 上下文行 -->
   <div
     v-else-if="row.type === DiffRowType.Context"
-    :class="['diff-row', rowClass, { 'row-selected': isSelected }]"
+    :class="[
+      'diff-row',
+      rowClass,
+      {
+        'row-selected': isSelected,
+        'search-match': isSearchMatch,
+        'search-current': isCurrentSearchMatch,
+      },
+    ]"
   >
     <div class="diff-side diff-side-before">
       <div
@@ -153,7 +172,11 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
     :class="[
       'diff-row',
       rowClass,
-      { 'row-selected': isSelected && selectedSide === 'RIGHT' },
+      {
+        'row-selected': isSelected && selectedSide === 'RIGHT',
+        'search-match': isSearchMatch,
+        'search-current': isCurrentSearchMatch,
+      },
     ]"
   >
     <div class="diff-side diff-side-before empty-side">
@@ -192,7 +215,11 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
     :class="[
       'diff-row',
       rowClass,
-      { 'row-selected': isSelected && selectedSide === 'LEFT' },
+      {
+        'row-selected': isSelected && selectedSide === 'LEFT',
+        'search-match': isSearchMatch,
+        'search-current': isCurrentSearchMatch,
+      },
     ]"
   >
     <div class="diff-side diff-side-before deleted-side">
@@ -228,7 +255,15 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
   <!-- Modified 修改行（左删右增对齐显示 + 行内差异高亮） -->
   <div
     v-else-if="row.type === DiffRowType.Modified"
-    :class="['diff-row', rowClass, { 'row-selected': isSelected }]"
+    :class="[
+      'diff-row',
+      rowClass,
+      {
+        'row-selected': isSelected,
+        'search-match': isSearchMatch,
+        'search-current': isCurrentSearchMatch,
+      },
+    ]"
   >
     <div class="diff-side diff-side-before deleted-side">
       <div
@@ -557,5 +592,24 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 /* === 分隔线 === */
 .diff-side-before {
   border-right: 1px solid var(--diff-border);
+}
+
+/* === 搜索匹配高亮 === */
+.search-match {
+  outline: 1px solid rgba(255, 200, 0, 0.5);
+  outline-offset: -1px;
+}
+
+.search-match .diff-content {
+  background-color: rgba(255, 200, 0, 0.1) !important;
+}
+
+.search-current {
+  outline: 2px solid rgba(255, 165, 0, 0.8);
+  outline-offset: -2px;
+}
+
+.search-current .diff-content {
+  background-color: rgba(255, 165, 0, 0.2) !important;
 }
 </style>
