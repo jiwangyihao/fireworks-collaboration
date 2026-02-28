@@ -918,9 +918,15 @@ const getLineChangeRange = (
   return null;
 };
 
-/** 行级暂存/取消暂存 */
+/** 行级暂存/取消暂存（如果点在选中区内，则作用于选区） */
 const onStageLineClick = (index: number, side: "LEFT" | "RIGHT") => {
-  const change = getLineChangeRange(index, side);
+  let change: IChangeRange | null = null;
+  if (isRowSelected(index)) {
+    change = getSelectionChangeRange();
+  } else {
+    change = getLineChangeRange(index, side);
+  }
+
   if (!change) return;
 
   if (props.isStaged) {
@@ -930,9 +936,15 @@ const onStageLineClick = (index: number, side: "LEFT" | "RIGHT") => {
   }
 };
 
-/** 行级丢弃 */
+/** 行级丢弃（如果点在选中区内，则作用于选区） */
 const onDiscardLineClick = (index: number, side: "LEFT" | "RIGHT") => {
-  const change = getLineChangeRange(index, side);
+  let change: IChangeRange | null = null;
+  if (isRowSelected(index)) {
+    change = getSelectionChangeRange();
+  } else {
+    change = getLineChangeRange(index, side);
+  }
+
   if (!change) return;
   handleDiscardHunk(change);
 };
@@ -1068,6 +1080,9 @@ const onDiscardHunkClick = (hunkIndex: number) => {
           :show-comments="showComments"
           :show-staging="showStaging"
           :is-staged="isStaged"
+          :show-actions-on-select="
+            selection.active && !isDragging && vRow.index === selection.endIndex
+          "
           :style="{
             position: 'absolute',
             top: 0,
@@ -1104,6 +1119,9 @@ const onDiscardHunkClick = (hunkIndex: number) => {
           :show-comments="showComments"
           :show-staging="showStaging"
           :is-staged="isStaged"
+          :show-actions-on-select="
+            selection.active && !isDragging && index === selection.endIndex
+          "
           @gutter-mousedown="onGutterMouseDown"
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
