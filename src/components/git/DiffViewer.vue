@@ -507,7 +507,7 @@ const isRowSelected = (index: number): boolean => {
   return index >= start && index <= end;
 };
 
-/** 根据选区范围构造一个对应的 IChangeRange（用于 patch 生成） */
+/** 根据选区范围构造一个对应的 IChangeRange（用于 patch 边界）以及具体选中的行 */
 const getSelectionChangeRange = (): IChangeRange | null => {
   if (!selection.value.active) return null;
   const start = Math.min(selection.value.startIndex, selection.value.endIndex);
@@ -519,6 +519,7 @@ const getSelectionChangeRange = (): IChangeRange | null => {
   let modStart = Infinity,
     modEnd = 0;
   let hasChange = false;
+  const selectedRowIndices = new Set<number>();
 
   for (let i = start; i <= end; i++) {
     const row = rows.value[i];
@@ -527,16 +528,19 @@ const getSelectionChangeRange = (): IChangeRange | null => {
       hasChange = true;
       orgStart = Math.min(orgStart, row.data.lineNumber);
       orgEnd = Math.max(orgEnd, row.data.lineNumber);
+      selectedRowIndices.add(i);
     } else if (row.type === DiffRowType.Added) {
       hasChange = true;
       modStart = Math.min(modStart, row.data.lineNumber);
       modEnd = Math.max(modEnd, row.data.lineNumber);
+      selectedRowIndices.add(i);
     } else if (row.type === DiffRowType.Modified) {
       hasChange = true;
       orgStart = Math.min(orgStart, row.beforeData.lineNumber);
       orgEnd = Math.max(orgEnd, row.beforeData.lineNumber);
       modStart = Math.min(modStart, row.afterData.lineNumber);
       modEnd = Math.max(modEnd, row.afterData.lineNumber);
+      selectedRowIndices.add(i);
     }
   }
 
@@ -547,6 +551,7 @@ const getSelectionChangeRange = (): IChangeRange | null => {
     originalEndLine: orgEnd === 0 ? 0 : orgEnd,
     modifiedStartLine: modStart === Infinity ? 0 : modStart,
     modifiedEndLine: modEnd === 0 ? 0 : modEnd,
+    selectedRowIndices,
   };
 };
 
@@ -635,32 +640,78 @@ const handleStageHunk = async (change: IChangeRange) => {
   let patch = `diff --git a/${props.path} b/${props.path}\n`;
   patch += `--- a/${props.path}\n`;
   patch += `+++ b/${props.path}\n`;
-  patch += `@@ -${hunkOrgStart},${finalOrgLen} +${hunkModStart},${finalModLen} @@\n`;
 
   // Pre-context
+  let patchBody = "";
   for (let i = preCtxStart; i <= effectivePreCtxEnd && i > 0; i++) {
-    patch += " " + (orgLines[i - 1] ?? "") + "\n";
+    patchBody += " " + (orgLines[i - 1] ?? "") + "\n";
   }
 
   // 处理末尾无换行符追加
   if (isAppendNoNewline && preCtxEnd >= preCtxStart) {
     const lastOrigLine = orgLines[preCtxEnd - 1] ?? "";
-    patch += "-" + lastOrigLine + "\n";
-    patch += "\\ No newline at end of file\n";
-    patch += "+" + lastOrigLine + "\n";
+    patchBody += "-" + lastOrigLine + "\n";
+    patchBody += "\\ No newline at end of file\n";
+    patchBody += "+" + lastOrigLine + "\n";
   }
 
-  // 删除的行
-  if (orgChangeLen > 0) {
-    for (let i = orgStart; i <= orgEnd; i++) {
-      patch += "-" + (orgLines[i - 1] ?? "") + "\n";
+  // 查找到这段范围在 rows 中的起始和结束索引
+  let startRowIdx = -1;
+  let endRowIdx = -1;
+  for (let i = 0; i < rows.value.length; i++) {
+    const row = rows.value[i];
+
+    let rowOrgLine = -1;
+    let rowModLine = -1;
+
+    if (row.type === DiffRowType.Context) {
+      rowOrgLine = row.beforeLineNumber;
+      rowModLine = row.afterLineNumber;
+    } else if (row.type === DiffRowType.Added) {
+      rowModLine = row.data.lineNumber;
+    } else if (row.type === DiffRowType.Deleted) {
+      rowOrgLine = row.data.lineNumber;
+    } else if (row.type === DiffRowType.Modified) {
+      rowOrgLine = row.beforeData.lineNumber;
+      rowModLine = row.afterData.lineNumber;
+    }
+
+    if (
+      (rowOrgLine >= orgStart && rowOrgLine <= orgEnd) ||
+      (rowModLine >= modStart && rowModLine <= modEnd)
+    ) {
+      if (startRowIdx === -1) startRowIdx = i;
+      endRowIdx = i;
     }
   }
 
-  // 新增的行
-  if (modChangeLen > 0) {
-    for (let i = modStart; i <= modEnd; i++) {
-      patch += "+" + (modLines[i - 1] ?? "") + "\n";
+  if (startRowIdx !== -1 && endRowIdx !== -1) {
+    for (let i = startRowIdx; i <= endRowIdx; i++) {
+      const row = rows.value[i];
+      const isSelected = change.selectedRowIndices
+        ? change.selectedRowIndices.has(i)
+        : true; // 如果未指定，则默认全选
+
+      if (row.type === DiffRowType.Context) {
+        patchBody += " " + row.content + "\n";
+      } else if (row.type === DiffRowType.Added) {
+        if (isSelected) {
+          patchBody += "+" + row.data.content + "\n";
+        }
+      } else if (row.type === DiffRowType.Deleted) {
+        if (isSelected) {
+          patchBody += "-" + row.data.content + "\n";
+        } else {
+          patchBody += " " + row.data.content + "\n";
+        }
+      } else if (row.type === DiffRowType.Modified) {
+        if (isSelected) {
+          patchBody += "-" + row.beforeData.content + "\n";
+          patchBody += "+" + row.afterData.content + "\n";
+        } else {
+          patchBody += " " + row.beforeData.content + "\n";
+        }
+      }
     }
   }
 
@@ -670,8 +721,25 @@ const handleStageHunk = async (change: IChangeRange) => {
     i <= adjustedPostCtxEnd && i <= orgLineCount;
     i++
   ) {
-    patch += " " + (orgLines[i - 1] ?? "") + "\n";
+    patchBody += " " + (orgLines[i - 1] ?? "") + "\n";
   }
+
+  // 重新计算 add/remove 行数
+  let finalDel = 0;
+  let finalAdd = 0;
+  const splitPatch = patchBody.split("\n");
+  for (let i = 0; i < splitPatch.length; i++) {
+    const line = splitPatch[i];
+    if (line.startsWith("-")) finalDel++;
+    else if (line.startsWith("+")) finalAdd++;
+    else if (line.startsWith(" ")) {
+      finalDel++;
+      finalAdd++;
+    }
+  }
+
+  patch += `@@ -${hunkOrgStart},${finalDel} +${hunkModStart},${finalAdd} @@\n`;
+  patch += patchBody;
 
   try {
     await gitStore.applyPatch(patch);
@@ -724,9 +792,6 @@ const handleUnstageHunk = async (change: IChangeRange) => {
 
   if (isAppendNoNewline) {
     if (preCtxEnd >= preCtxStart) preCtxEnd--;
-    modStart--;
-    orgStart = destLineCount;
-    orgEnd = destLineCount;
   }
 
   if (preCtxEnd < preCtxStart) preCtxEnd = preCtxStart - 1;
@@ -741,25 +806,15 @@ const handleUnstageHunk = async (change: IChangeRange) => {
   }
 
   const preCtxLen = preCtxEnd >= preCtxStart ? preCtxEnd - preCtxStart + 1 : 0;
-  const postCtxLen =
-    adjustedPostCtxEnd >= postCtxStart
-      ? adjustedPostCtxEnd - postCtxStart + 1
-      : 0;
-
-  const removeLen =
-    modStart > 0 && modEnd >= modStart ? modEnd - modStart + 1 : 0;
-  const addLen = orgStart > 0 && orgEnd >= orgStart ? orgEnd - orgStart + 1 : 0;
-
   const hunkOldStart =
     preCtxLen > 0 ? preCtxStart : modStart > 0 ? modStart : 1;
-  const hunkOldLen = preCtxLen + removeLen + postCtxLen;
   const hunkNewStart = hunkOldStart;
-  const hunkNewLen = preCtxLen + addLen + postCtxLen;
 
   let patch = `diff --git a/${props.path} b/${props.path}\n`;
   patch += `--- a/${props.path}\n`;
   patch += `+++ b/${props.path}\n`;
-  patch += `@@ -${hunkOldStart},${hunkOldLen} +${hunkNewStart},${hunkNewLen} @@\n`;
+
+  let patchBody = "";
 
   const addPatchLine = (
     prefix: string,
@@ -776,9 +831,9 @@ const handleUnstageHunk = async (change: IChangeRange) => {
       isLastDest &&
       !originalHasTrailingNewline.value;
 
-    patch += prefix + content + "\n";
+    patchBody += prefix + content + "\n";
     if (isSourceNoNewline || isDestNoNewline) {
-      patch += "\\ No newline at end of file\n";
+      patchBody += "\\ No newline at end of file\n";
     }
   };
 
@@ -788,19 +843,76 @@ const handleUnstageHunk = async (change: IChangeRange) => {
     addPatchLine(" ", modLines[i - 1] ?? "", isLastSource, false);
   }
 
-  if (removeLen > 0) {
-    for (let i = modStart; i <= modEnd; i++) {
-      const isLastSource =
-        i === modLineCount && adjustedPostCtxEnd < postCtxStart;
-      addPatchLine("-", modLines[i - 1] ?? "", isLastSource, false);
+  // 查找到这段范围在 rows 中的起始和结束索引
+  let startRowIdx = -1;
+  let endRowIdx = -1;
+  for (let i = 0; i < rows.value.length; i++) {
+    const row = rows.value[i];
+
+    let rowOrgLine = -1;
+    let rowModLine = -1;
+
+    if (row.type === DiffRowType.Context) {
+      rowOrgLine = row.beforeLineNumber;
+      rowModLine = row.afterLineNumber;
+    } else if (row.type === DiffRowType.Added) {
+      rowModLine = row.data.lineNumber;
+    } else if (row.type === DiffRowType.Deleted) {
+      rowOrgLine = row.data.lineNumber;
+    } else if (row.type === DiffRowType.Modified) {
+      rowOrgLine = row.beforeData.lineNumber;
+      rowModLine = row.afterData.lineNumber;
+    }
+
+    if (
+      (rowOrgLine >= orgStart && rowOrgLine <= orgEnd) ||
+      (rowModLine >= modStart && rowModLine <= modEnd)
+    ) {
+      if (startRowIdx === -1) startRowIdx = i;
+      endRowIdx = i;
     }
   }
 
-  if (addLen > 0) {
-    for (let i = orgStart; i <= orgEnd; i++) {
-      const isLastDest =
-        i === destLineCount && adjustedPostCtxEnd < postCtxStart;
-      addPatchLine("+", orgLines[i - 1] ?? "", false, isLastDest);
+  if (startRowIdx !== -1 && endRowIdx !== -1) {
+    for (let i = startRowIdx; i <= endRowIdx; i++) {
+      const row = rows.value[i];
+      const isSelected = change.selectedRowIndices
+        ? change.selectedRowIndices.has(i)
+        : true;
+
+      // Unstage is a REVERSE operation: origin target = modLines, destination target = orgLines
+      if (row.type === DiffRowType.Context) {
+        addPatchLine(" ", row.content, false, false);
+      } else if (row.type === DiffRowType.Added) {
+        const isLastSource =
+          row.data.lineNumber === modLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        if (isSelected) {
+          addPatchLine("-", row.data.content, isLastSource, false);
+        } else {
+          addPatchLine(" ", row.data.content, isLastSource, false);
+        }
+      } else if (row.type === DiffRowType.Deleted) {
+        const isLastDest =
+          row.data.lineNumber === destLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        if (isSelected) {
+          addPatchLine("+", row.data.content, false, isLastDest);
+        }
+      } else if (row.type === DiffRowType.Modified) {
+        const isLastSource =
+          row.afterData.lineNumber === modLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        const isLastDest =
+          row.beforeData.lineNumber === destLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        if (isSelected) {
+          addPatchLine("-", row.afterData.content, isLastSource, false);
+          addPatchLine("+", row.beforeData.content, false, isLastDest);
+        } else {
+          addPatchLine(" ", row.afterData.content, isLastSource, false);
+        }
+      }
     }
   }
 
@@ -808,6 +920,23 @@ const handleUnstageHunk = async (change: IChangeRange) => {
     const isLastSource = i === modLineCount;
     addPatchLine(" ", modLines[i - 1] ?? "", isLastSource, false);
   }
+
+  // 重新计算 add/remove 行数
+  let finalDel = 0;
+  let finalAdd = 0;
+  const splitPatch = patchBody.split("\n");
+  for (let i = 0; i < splitPatch.length; i++) {
+    const line = splitPatch[i];
+    if (line.startsWith("-")) finalDel++;
+    else if (line.startsWith("+")) finalAdd++;
+    else if (line.startsWith(" ") && line !== "\\ No newline at end of file") {
+      finalDel++;
+      finalAdd++;
+    }
+  }
+
+  patch += `@@ -${hunkOldStart},${finalDel} +${hunkNewStart},${finalAdd} @@\n`;
+  patch += patchBody;
 
   try {
     await gitStore.applyPatch(patch);
@@ -860,9 +989,6 @@ const handleDiscardHunk = async (change: IChangeRange) => {
 
   if (isAppendNoNewline) {
     if (preCtxEnd >= preCtxStart) preCtxEnd--;
-    modStart--;
-    orgStart = destLineCount;
-    orgEnd = destLineCount;
   }
 
   if (preCtxEnd < preCtxStart) preCtxEnd = preCtxStart - 1;
@@ -877,25 +1003,15 @@ const handleDiscardHunk = async (change: IChangeRange) => {
   }
 
   const preCtxLen = preCtxEnd >= preCtxStart ? preCtxEnd - preCtxStart + 1 : 0;
-  const postCtxLen =
-    adjustedPostCtxEnd >= postCtxStart
-      ? adjustedPostCtxEnd - postCtxStart + 1
-      : 0;
-
-  const removeLen =
-    modStart > 0 && modEnd >= modStart ? modEnd - modStart + 1 : 0;
-  const addLen = orgStart > 0 && orgEnd >= orgStart ? orgEnd - orgStart + 1 : 0;
-
   const hunkOldStart =
     preCtxLen > 0 ? preCtxStart : modStart > 0 ? modStart : 1;
-  const hunkOldLen = preCtxLen + removeLen + postCtxLen;
   const hunkNewStart = hunkOldStart;
-  const hunkNewLen = preCtxLen + addLen + postCtxLen;
 
   let patch = `diff --git a/${props.path} b/${props.path}\n`;
   patch += `--- a/${props.path}\n`;
   patch += `+++ b/${props.path}\n`;
-  patch += `@@ -${hunkOldStart},${hunkOldLen} +${hunkNewStart},${hunkNewLen} @@\n`;
+
+  let patchBody = "";
 
   const addPatchLine = (
     prefix: string,
@@ -912,9 +1028,9 @@ const handleDiscardHunk = async (change: IChangeRange) => {
       isLastDest &&
       !originalHasTrailingNewline.value;
 
-    patch += prefix + content + "\n";
+    patchBody += prefix + content + "\n";
     if (isSourceNoNewline || isDestNoNewline) {
-      patch += "\\ No newline at end of file\n";
+      patchBody += "\\ No newline at end of file\n";
     }
   };
 
@@ -924,19 +1040,76 @@ const handleDiscardHunk = async (change: IChangeRange) => {
     addPatchLine(" ", modLines[i - 1] ?? "", isLastSource, false);
   }
 
-  if (removeLen > 0) {
-    for (let i = modStart; i <= modEnd; i++) {
-      const isLastSource =
-        i === modLineCount && adjustedPostCtxEnd < postCtxStart;
-      addPatchLine("-", modLines[i - 1] ?? "", isLastSource, false);
+  // 查找到这段范围在 rows 中的起始和结束索引
+  let startRowIdx = -1;
+  let endRowIdx = -1;
+  for (let i = 0; i < rows.value.length; i++) {
+    const row = rows.value[i];
+
+    let rowOrgLine = -1;
+    let rowModLine = -1;
+
+    if (row.type === DiffRowType.Context) {
+      rowOrgLine = row.beforeLineNumber;
+      rowModLine = row.afterLineNumber;
+    } else if (row.type === DiffRowType.Added) {
+      rowModLine = row.data.lineNumber;
+    } else if (row.type === DiffRowType.Deleted) {
+      rowOrgLine = row.data.lineNumber;
+    } else if (row.type === DiffRowType.Modified) {
+      rowOrgLine = row.beforeData.lineNumber;
+      rowModLine = row.afterData.lineNumber;
+    }
+
+    if (
+      (rowOrgLine >= orgStart && rowOrgLine <= orgEnd) ||
+      (rowModLine >= modStart && rowModLine <= modEnd)
+    ) {
+      if (startRowIdx === -1) startRowIdx = i;
+      endRowIdx = i;
     }
   }
 
-  if (addLen > 0) {
-    for (let i = orgStart; i <= orgEnd; i++) {
-      const isLastDest =
-        i === destLineCount && adjustedPostCtxEnd < postCtxStart;
-      addPatchLine("+", orgLines[i - 1] ?? "", false, isLastDest);
+  if (startRowIdx !== -1 && endRowIdx !== -1) {
+    for (let i = startRowIdx; i <= endRowIdx; i++) {
+      const row = rows.value[i];
+      const isSelected = change.selectedRowIndices
+        ? change.selectedRowIndices.has(i)
+        : true;
+
+      // Discard is a REVERSE operation: origin target = modLines, destination target = orgLines
+      if (row.type === DiffRowType.Context) {
+        addPatchLine(" ", row.content, false, false);
+      } else if (row.type === DiffRowType.Added) {
+        const isLastSource =
+          row.data.lineNumber === modLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        if (isSelected) {
+          addPatchLine("-", row.data.content, isLastSource, false);
+        } else {
+          addPatchLine(" ", row.data.content, isLastSource, false);
+        }
+      } else if (row.type === DiffRowType.Deleted) {
+        const isLastDest =
+          row.data.lineNumber === destLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        if (isSelected) {
+          addPatchLine("+", row.data.content, false, isLastDest);
+        }
+      } else if (row.type === DiffRowType.Modified) {
+        const isLastSource =
+          row.afterData.lineNumber === modLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        const isLastDest =
+          row.beforeData.lineNumber === destLineCount &&
+          adjustedPostCtxEnd < postCtxStart;
+        if (isSelected) {
+          addPatchLine("-", row.afterData.content, isLastSource, false);
+          addPatchLine("+", row.beforeData.content, false, isLastDest);
+        } else {
+          addPatchLine(" ", row.afterData.content, isLastSource, false);
+        }
+      }
     }
   }
 
@@ -944,6 +1117,23 @@ const handleDiscardHunk = async (change: IChangeRange) => {
     const isLastSource = i === modLineCount;
     addPatchLine(" ", modLines[i - 1] ?? "", isLastSource, false);
   }
+
+  // 重新计算 add/remove 行数
+  let finalDel = 0;
+  let finalAdd = 0;
+  const splitPatch = patchBody.split("\n");
+  for (let i = 0; i < splitPatch.length; i++) {
+    const line = splitPatch[i];
+    if (line.startsWith("-")) finalDel++;
+    else if (line.startsWith("+")) finalAdd++;
+    else if (line.startsWith(" ") && line !== "\\ No newline at end of file") {
+      finalDel++;
+      finalAdd++;
+    }
+  }
+
+  patch += `@@ -${hunkOldStart},${finalDel} +${hunkNewStart},${finalAdd} @@\n`;
+  patch += patchBody;
 
   try {
     await gitStore.discardHunk(patch);
@@ -963,12 +1153,15 @@ const getLineChangeRange = (
   const row = rows.value[index];
   if (!row) return null;
 
+  const selectedRowIndices = new Set([index]);
+
   if (row.type === DiffRowType.Added) {
     return {
       originalStartLine: 0,
       originalEndLine: 0,
       modifiedStartLine: row.data.lineNumber,
       modifiedEndLine: row.data.lineNumber,
+      selectedRowIndices,
     };
   } else if (row.type === DiffRowType.Deleted) {
     return {
@@ -976,6 +1169,7 @@ const getLineChangeRange = (
       originalEndLine: row.data.lineNumber,
       modifiedStartLine: 0,
       modifiedEndLine: 0,
+      selectedRowIndices,
     };
   } else if (row.type === DiffRowType.Modified) {
     return {
@@ -983,6 +1177,7 @@ const getLineChangeRange = (
       originalEndLine: row.beforeData.lineNumber,
       modifiedStartLine: row.afterData.lineNumber,
       modifiedEndLine: row.afterData.lineNumber,
+      selectedRowIndices,
     };
   }
   return null;

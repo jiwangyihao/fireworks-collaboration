@@ -105,4 +105,6 @@ export interface IChangeRange {
   originalEndLine: number;
   modifiedStartLine: number;
   modifiedEndLine: number;
+  /** 明确选中的行（rows 数组的索引），如果不含此字段，代表处理该范围内的所有变更 */
+  selectedRowIndices?: Set<number>;
 }
