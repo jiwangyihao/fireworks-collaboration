@@ -116,6 +116,12 @@ const onStageHunkClick = () => {
 const onDiscardHunkClick = () => {
   emit("discard-hunk-click", props.index);
 };
+
+/** 右侧 gutter 的动态宽度样式（仅需容纳行号） */
+const rightGutterStyle = computed(() => ({
+  width: `calc(${props.lineNumberWidth}ch + 16px)`,
+  minWidth: `calc(${props.lineNumberWidth}ch + 16px)`,
+}));
 </script>
 
 <template>
@@ -137,37 +143,49 @@ const onDiscardHunkClick = () => {
           class="gutter-actions"
           @mousedown.stop
         >
-          <button
+          <div
             v-if="!isStaged"
-            class="gutter-action-btn action-stage"
-            title="暂存此变更块"
-            @click.stop="onStageHunkClick"
+            class="tooltip tooltip-right"
+            data-tip="暂存此变更块"
           >
-            <BaseIcon icon="ph--plus" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-stage"
+              @click.stop="onStageHunkClick"
+            >
+              <BaseIcon icon="ph--plus" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="!isStaged"
-            class="gutter-action-btn action-discard"
-            title="丢弃此变更块"
-            @click.stop="onDiscardHunkClick"
+            class="tooltip tooltip-right"
+            data-tip="丢弃此变更块"
           >
-            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-discard"
+              @click.stop="onDiscardHunkClick"
+            >
+              <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="isStaged"
-            class="gutter-action-btn action-unstage"
-            title="取消暂存此变更块"
-            @click.stop="onStageHunkClick"
+            class="tooltip tooltip-right"
+            data-tip="取消暂存此变更块"
           >
-            <BaseIcon icon="ph--minus" size="xs" />
-          </button>
+            <button
+              class="gutter-action-btn action-unstage"
+              @click.stop="onStageHunkClick"
+            >
+              <BaseIcon icon="ph--minus" size="xs" />
+            </button>
+          </div>
         </div>
         <span v-else>...</span>
       </div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
     <div class="diff-side diff-side-after hunk-side">
-      <div class="diff-gutter hunk-gutter">...</div>
+      <div class="diff-gutter hunk-gutter" :style="rightGutterStyle">...</div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
   </div>
@@ -198,18 +216,60 @@ const onDiscardHunkClick = () => {
           formatLineNumber(row.beforeLineNumber)
         }}</span>
         <div
-          v-if="isHovered && (showComments || showStaging)"
+          v-if="
+            (isHovered || showActionsOnSelect) && (showComments || showStaging)
+          "
           class="gutter-actions"
           @mousedown.stop
         >
-          <button
+          <div
             v-if="showComments"
-            class="gutter-action-btn action-comment"
-            title="评论"
-            @click.stop="onCommentClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '评论选区' : '评论'"
           >
-            <BaseIcon icon="ph--chat-text" size="xs" />
-          </button>
+            <button
+              class="gutter-action-btn action-comment"
+              @click.stop="onCommentClick('LEFT')"
+            >
+              <BaseIcon icon="ph--chat-text" size="xs" />
+            </button>
+          </div>
+          <div
+            v-if="showStaging && !isStaged"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '暂存选区' : '暂存此行'"
+          >
+            <button
+              class="gutter-action-btn action-stage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--plus" size="xs" />
+            </button>
+          </div>
+          <div
+            v-if="showStaging && !isStaged"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
+          >
+            <button
+              class="gutter-action-btn action-discard"
+              @click.stop="onDiscardLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
+            </button>
+          </div>
+          <div
+            v-if="showStaging && isStaged"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
+          >
+            <button
+              class="gutter-action-btn action-unstage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--minus" size="xs" />
+            </button>
+          </div>
         </div>
       </div>
       <div class="diff-content">
@@ -220,6 +280,7 @@ const onDiscardHunkClick = () => {
       <div
         class="diff-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="rightGutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -264,38 +325,54 @@ const onDiscardHunkClick = () => {
           class="gutter-actions"
           @mousedown.stop
         >
-          <button
+          <div
             v-if="showComments"
-            class="gutter-action-btn action-comment"
-            :title="showActionsOnSelect ? '评论选区' : '评论'"
-            @click.stop="onCommentClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '评论选区' : '评论'"
           >
-            <BaseIcon icon="ph--chat-text" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-comment"
+              @click.stop="onCommentClick('LEFT')"
+            >
+              <BaseIcon icon="ph--chat-text" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-stage"
-            :title="showActionsOnSelect ? '暂存选区' : '暂存此行'"
-            @click.stop="onStageLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '暂存选区' : '暂存此行'"
           >
-            <BaseIcon icon="ph--plus" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-stage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--plus" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-discard"
-            :title="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
-            @click.stop="onDiscardLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
           >
-            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-discard"
+              @click.stop="onDiscardLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && isStaged"
-            class="gutter-action-btn action-unstage"
-            :title="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
-            @click.stop="onStageLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
           >
-            <BaseIcon icon="ph--minus" size="xs" />
-          </button>
+            <button
+              class="gutter-action-btn action-unstage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--minus" size="xs" />
+            </button>
+          </div>
         </div>
       </div>
       <div class="diff-content empty-content"></div>
@@ -304,6 +381,7 @@ const onDiscardHunkClick = () => {
       <div
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="rightGutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -351,38 +429,54 @@ const onDiscardHunkClick = () => {
           class="gutter-actions"
           @mousedown.stop
         >
-          <button
+          <div
             v-if="showComments"
-            class="gutter-action-btn action-comment"
-            :title="showActionsOnSelect ? '评论选区' : '评论'"
-            @click.stop="onCommentClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '评论选区' : '评论'"
           >
-            <BaseIcon icon="ph--chat-text" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-comment"
+              @click.stop="onCommentClick('LEFT')"
+            >
+              <BaseIcon icon="ph--chat-text" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-stage"
-            :title="showActionsOnSelect ? '暂存选区' : '暂存此行'"
-            @click.stop="onStageLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '暂存选区' : '暂存此行'"
           >
-            <BaseIcon icon="ph--plus" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-stage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--plus" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-discard"
-            :title="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
-            @click.stop="onDiscardLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
           >
-            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-discard"
+              @click.stop="onDiscardLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && isStaged"
-            class="gutter-action-btn action-unstage"
-            :title="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
-            @click.stop="onStageLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
           >
-            <BaseIcon icon="ph--minus" size="xs" />
-          </button>
+            <button
+              class="gutter-action-btn action-unstage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--minus" size="xs" />
+            </button>
+          </div>
         </div>
       </div>
       <div class="diff-content deleted-content">
@@ -393,6 +487,7 @@ const onDiscardHunkClick = () => {
       <div
         class="diff-gutter empty-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="rightGutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -434,38 +529,54 @@ const onDiscardHunkClick = () => {
           class="gutter-actions"
           @mousedown.stop
         >
-          <button
+          <div
             v-if="showComments"
-            class="gutter-action-btn action-comment"
-            :title="showActionsOnSelect ? '评论选区' : '评论'"
-            @click.stop="onCommentClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '评论选区' : '评论'"
           >
-            <BaseIcon icon="ph--chat-text" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-comment"
+              @click.stop="onCommentClick('LEFT')"
+            >
+              <BaseIcon icon="ph--chat-text" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-stage"
-            :title="showActionsOnSelect ? '暂存选区' : '暂存此行'"
-            @click.stop="onStageLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '暂存选区' : '暂存此行'"
           >
-            <BaseIcon icon="ph--plus" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-stage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--plus" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-discard"
-            :title="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
-            @click.stop="onDiscardLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
           >
-            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
-          </button>
-          <button
+            <button
+              class="gutter-action-btn action-discard"
+              @click.stop="onDiscardLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
+            </button>
+          </div>
+          <div
             v-if="showStaging && isStaged"
-            class="gutter-action-btn action-unstage"
-            :title="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
-            @click.stop="onStageLineClick('LEFT')"
+            class="tooltip tooltip-right"
+            :data-tip="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
           >
-            <BaseIcon icon="ph--minus" size="xs" />
-          </button>
+            <button
+              class="gutter-action-btn action-unstage"
+              @click.stop="onStageLineClick('LEFT')"
+            >
+              <BaseIcon icon="ph--minus" size="xs" />
+            </button>
+          </div>
         </div>
       </div>
       <div class="diff-content deleted-content">
@@ -480,6 +591,7 @@ const onDiscardHunkClick = () => {
       <div
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="rightGutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -514,7 +626,7 @@ const onDiscardHunkClick = () => {
       </div>
     </div>
     <div class="diff-side diff-side-after folded-side">
-      <div class="diff-gutter folded-gutter">⋯</div>
+      <div class="diff-gutter folded-gutter" :style="rightGutterStyle">⋯</div>
       <div
         class="diff-content folded-content"
         @click="emit('expand-fold', index)"
