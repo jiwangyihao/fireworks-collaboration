@@ -26,6 +26,12 @@ const props = defineProps<{
   isSearchMatch?: boolean;
   /** 此行是否是当前搜索焦点 */
   isCurrentSearchMatch?: boolean;
+  /** 是否显示行级评论按钮 */
+  showComments?: boolean;
+  /** 是否显示行级暂存按钮 */
+  showStaging?: boolean;
+  /** 当前文件是否已暂存（影响暂存按钮图标和行为） */
+  isStaged?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -34,6 +40,7 @@ const emit = defineEmits<{
   (e: "gutter-mouseleave", index: number): void;
   (e: "comment-click", index: number, side: "LEFT" | "RIGHT"): void;
   (e: "expand-fold", index: number): void;
+  (e: "stage-line-click", index: number, side: "LEFT" | "RIGHT"): void;
 }>();
 
 /** 行号格式化，右对齐补空格 */
@@ -82,6 +89,10 @@ const onGutterMouseLeave = () => {
 const onCommentClick = (side: "LEFT" | "RIGHT") => {
   emit("comment-click", props.index, side);
 };
+
+const onStageLineClick = (side: "LEFT" | "RIGHT") => {
+  emit("stage-line-click", props.index, side);
+};
 </script>
 
 <template>
@@ -129,7 +140,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
           formatLineNumber(row.beforeLineNumber)
         }}</span>
         <button
-          v-if="isHovered"
+          v-if="showComments && isHovered"
           class="comment-btn"
           title="评论"
           @click.stop="onCommentClick('LEFT')"
@@ -153,7 +164,7 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
           formatLineNumber(row.afterLineNumber)
         }}</span>
         <button
-          v-if="isHovered"
+          v-if="showComments && isHovered"
           class="comment-btn"
           title="评论"
           @click.stop="onCommentClick('RIGHT')"
@@ -196,12 +207,21 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
           formatLineNumber(row.data.lineNumber)
         }}</span>
         <button
-          v-if="isHovered"
+          v-if="showComments && isHovered"
           class="comment-btn"
           title="评论"
           @click.stop="onCommentClick('RIGHT')"
         >
           +
+        </button>
+        <button
+          v-if="showStaging && isHovered"
+          class="stage-line-btn"
+          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
+          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          @click.stop="onStageLineClick('RIGHT')"
+        >
+          {{ isStaged ? "−" : "+" }}
         </button>
       </div>
       <div class="diff-content added-content">
@@ -235,12 +255,21 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
           formatLineNumber(row.data.lineNumber)
         }}</span>
         <button
-          v-if="isHovered"
+          v-if="showComments && isHovered"
           class="comment-btn"
           title="评论"
           @click.stop="onCommentClick('LEFT')"
         >
           +
+        </button>
+        <button
+          v-if="showStaging && isHovered"
+          class="stage-line-btn"
+          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
+          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          @click.stop="onStageLineClick('LEFT')"
+        >
+          {{ isStaged ? "−" : "+" }}
         </button>
       </div>
       <div class="diff-content deleted-content">
@@ -278,12 +307,21 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
           formatLineNumber(row.beforeData.lineNumber)
         }}</span>
         <button
-          v-if="isHovered"
+          v-if="showComments && isHovered"
           class="comment-btn"
           title="评论"
           @click.stop="onCommentClick('LEFT')"
         >
           +
+        </button>
+        <button
+          v-if="showStaging && isHovered"
+          class="stage-line-btn"
+          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
+          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          @click.stop="onStageLineClick('LEFT')"
+        >
+          {{ isStaged ? "−" : "+" }}
         </button>
       </div>
       <div class="diff-content deleted-content">
@@ -306,12 +344,21 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
           formatLineNumber(row.afterData.lineNumber)
         }}</span>
         <button
-          v-if="isHovered"
+          v-if="showComments && isHovered"
           class="comment-btn"
           title="评论"
           @click.stop="onCommentClick('RIGHT')"
         >
           +
+        </button>
+        <button
+          v-if="showStaging && isHovered"
+          class="stage-line-btn"
+          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
+          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          @click.stop="onStageLineClick('RIGHT')"
+        >
+          {{ isStaged ? "−" : "+" }}
         </button>
       </div>
       <div class="diff-content added-content">
@@ -602,6 +649,48 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 .comment-btn:hover {
   transform: translateY(-50%) scale(1.15);
   background-color: var(--diff-comment-btn-hover-bg);
+}
+
+/* === 行级暂存按钮 === */
+.stage-line-btn {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  color: white;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: transform 0.1s ease;
+  z-index: 10;
+}
+
+.stage-btn {
+  background-color: #2da44e;
+}
+
+.stage-btn:hover {
+  transform: translateY(-50%) scale(1.15);
+  background-color: #1a7f37;
+}
+
+.unstage-btn {
+  background-color: #cf222e;
+}
+
+.unstage-btn:hover {
+  transform: translateY(-50%) scale(1.15);
+  background-color: #a40e26;
 }
 
 /* === 行内差异高亮（word-level diff） === */

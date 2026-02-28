@@ -2024,6 +2024,7 @@ const handleMenuAction = async (
                 v-if="selectedPrFile"
                 :original="prFileOriginal"
                 :modified="prFileModified"
+                :show-comments="true"
                 @comment-lines="handleDiffComment"
               />
               <div

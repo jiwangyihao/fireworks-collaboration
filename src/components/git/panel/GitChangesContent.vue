@@ -34,6 +34,7 @@ const handleUnstaged = () => emit("unstaged");
       :modified="modifiedContent"
       :path="selectedFile || undefined"
       :is-staged="selectedFileStaged"
+      :show-staging="true"
       @discarded="handleDiscarded"
       @staged="handleStaged"
       @unstaged="handleUnstaged"

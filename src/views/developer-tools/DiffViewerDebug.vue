@@ -192,6 +192,8 @@ const currentScenario = computed(() => {
 const isStaged = computed(() => route.query.staged === "true");
 const isDark = computed(() => route.query.theme === "dark");
 const dataTheme = computed(() => (isDark.value ? "dark" : undefined));
+const showComments = computed(() => route.query.comments === "true");
+const showStaging = computed(() => route.query.staging === "true");
 
 const activeScenario = computed(
   () => scenarios.find((s) => s.id === currentScenario.value)!,
@@ -267,6 +269,36 @@ const handleCommentLines = (range: {
         >
           {{ isDark ? "🌙 暗色模式" : "☀️ 亮色模式" }}
         </router-link>
+        <router-link
+          :to="{
+            path: '/diff-debug',
+            query: {
+              scenario: currentScenario,
+              staged: isStaged ? 'true' : undefined,
+              theme: isDark ? 'dark' : undefined,
+              comments: showComments ? undefined : 'true',
+              staging: showStaging ? 'true' : undefined,
+            },
+          }"
+          class="staged-toggle-link"
+        >
+          {{ showComments ? "💬 评论=开" : "💬 评论=关" }}
+        </router-link>
+        <router-link
+          :to="{
+            path: '/diff-debug',
+            query: {
+              scenario: currentScenario,
+              staged: isStaged ? 'true' : undefined,
+              theme: isDark ? 'dark' : undefined,
+              comments: showComments ? 'true' : undefined,
+              staging: showStaging ? undefined : 'true',
+            },
+          }"
+          class="staged-toggle-link"
+        >
+          {{ showStaging ? "📦 暂存=开" : "📦 暂存=关" }}
+        </router-link>
       </div>
       <p class="scenario-desc">{{ activeScenario.description }}</p>
     </div>
@@ -279,6 +311,8 @@ const handleCommentLines = (range: {
         :modified="activeScenario.modified"
         path="mock/test-file.ts"
         :is-staged="isStaged"
+        :show-comments="showComments"
+        :show-staging="showStaging"
         @discarded="handleDiscarded"
         @staged="handleStaged"
         @unstaged="handleUnstaged"

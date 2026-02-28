@@ -27,6 +27,10 @@ const props = defineProps<{
   modified: string;
   path?: string;
   isStaged?: boolean;
+  /** 是否显示行级评论按钮（PR 审查场景） */
+  showComments?: boolean;
+  /** 是否显示暂存/丢弃操作按钮（变更管理场景） */
+  showStaging?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -1011,6 +1015,9 @@ const handleSelectionDiscard = () => {
           :is-hovered="hoveredRowIndex === vRow.index"
           :is-search-match="isSearchMatch(vRow.index)"
           :is-current-search-match="isCurrentSearchMatch(vRow.index)"
+          :show-comments="showComments"
+          :show-staging="showStaging"
+          :is-staged="isStaged"
           :style="{
             position: 'absolute',
             top: 0,
@@ -1040,6 +1047,9 @@ const handleSelectionDiscard = () => {
           :is-hovered="hoveredRowIndex === index"
           :is-search-match="isSearchMatch(index)"
           :is-current-search-match="isCurrentSearchMatch(index)"
+          :show-comments="showComments"
+          :show-staging="showStaging"
+          :is-staged="isStaged"
           @gutter-mousedown="onGutterMouseDown"
           @gutter-mouseenter="onGutterMouseEnter"
           @gutter-mouseleave="onGutterMouseLeave"
@@ -1048,8 +1058,8 @@ const handleSelectionDiscard = () => {
         />
       </div>
 
-      <!-- Overlay 按钮 -->
-      <div v-if="path" class="overlay-buttons-container">
+      <!-- Overlay 按钮（仅变更管理模式显示） -->
+      <div v-if="path && showStaging" class="overlay-buttons-container">
         <!-- 选区操作栏（选中行时显示） -->
         <div
           v-if="selection.active && selectionHasChanges"
