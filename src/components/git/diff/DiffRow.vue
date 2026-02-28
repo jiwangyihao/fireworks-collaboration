@@ -228,20 +228,6 @@ const onDiscardHunkClick = () => {
         <span class="line-number">{{
           formatLineNumber(row.afterLineNumber)
         }}</span>
-        <div
-          v-if="isHovered && (showComments || showStaging)"
-          class="gutter-actions"
-          @mousedown.stop
-        >
-          <button
-            v-if="showComments"
-            class="gutter-action-btn action-comment"
-            title="评论"
-            @click.stop="onCommentClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--chat-text" size="xs" />
-          </button>
-        </div>
       </div>
       <div class="diff-content">
         <pre><code>{{ row.content }}</code></pre>
@@ -270,7 +256,48 @@ const onDiscardHunkClick = () => {
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
-      ></div>
+      >
+        <div
+          v-if="
+            (isHovered || showActionsOnSelect) && (showComments || showStaging)
+          "
+          class="gutter-actions"
+          @mousedown.stop
+        >
+          <button
+            v-if="showComments"
+            class="gutter-action-btn action-comment"
+            :title="showActionsOnSelect ? '评论选区' : '评论'"
+            @click.stop="onCommentClick('LEFT')"
+          >
+            <BaseIcon icon="ph--chat-text" size="xs" />
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-stage"
+            :title="showActionsOnSelect ? '暂存选区' : '暂存此行'"
+            @click.stop="onStageLineClick('LEFT')"
+          >
+            <BaseIcon icon="ph--plus" size="xs" />
+          </button>
+          <button
+            v-if="showStaging && !isStaged"
+            class="gutter-action-btn action-discard"
+            :title="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
+            @click.stop="onDiscardLineClick('LEFT')"
+          >
+            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
+          </button>
+          <button
+            v-if="showStaging && isStaged"
+            class="gutter-action-btn action-unstage"
+            :title="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
+            @click.stop="onStageLineClick('LEFT')"
+          >
+            <BaseIcon icon="ph--minus" size="xs" />
+          </button>
+        </div>
+      </div>
       <div class="diff-content empty-content"></div>
     </div>
     <div class="diff-side diff-side-after added-side">
@@ -285,46 +312,6 @@ const onDiscardHunkClick = () => {
         <span class="line-number">{{
           formatLineNumber(row.data.lineNumber)
         }}</span>
-        <div
-          v-if="
-            (isHovered || showActionsOnSelect) && (showComments || showStaging)
-          "
-          class="gutter-actions"
-          @mousedown.stop
-        >
-          <button
-            v-if="showComments"
-            class="gutter-action-btn action-comment"
-            :title="showActionsOnSelect ? '评论选区' : '评论'"
-            @click.stop="onCommentClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--chat-text" size="xs" />
-          </button>
-          <button
-            v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-stage"
-            :title="showActionsOnSelect ? '暂存选区' : '暂存此行'"
-            @click.stop="onStageLineClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--plus" size="xs" />
-          </button>
-          <button
-            v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-discard"
-            :title="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
-            @click.stop="onDiscardLineClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
-          </button>
-          <button
-            v-if="showStaging && isStaged"
-            class="gutter-action-btn action-unstage"
-            :title="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
-            @click.stop="onStageLineClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--minus" size="xs" />
-          </button>
-        </div>
       </div>
       <div class="diff-content added-content">
         <pre><code>{{ row.data.content }}</code></pre>
@@ -501,46 +488,6 @@ const onDiscardHunkClick = () => {
         <span class="line-number">{{
           formatLineNumber(row.afterData.lineNumber)
         }}</span>
-        <div
-          v-if="
-            (isHovered || showActionsOnSelect) && (showComments || showStaging)
-          "
-          class="gutter-actions"
-          @mousedown.stop
-        >
-          <button
-            v-if="showComments"
-            class="gutter-action-btn action-comment"
-            :title="showActionsOnSelect ? '评论选区' : '评论'"
-            @click.stop="onCommentClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--chat-text" size="xs" />
-          </button>
-          <button
-            v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-stage"
-            :title="showActionsOnSelect ? '暂存选区' : '暂存此行'"
-            @click.stop="onStageLineClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--plus" size="xs" />
-          </button>
-          <button
-            v-if="showStaging && !isStaged"
-            class="gutter-action-btn action-discard"
-            :title="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
-            @click.stop="onDiscardLineClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--arrow-counter-clockwise" size="xs" />
-          </button>
-          <button
-            v-if="showStaging && isStaged"
-            class="gutter-action-btn action-unstage"
-            :title="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
-            @click.stop="onStageLineClick('RIGHT')"
-          >
-            <BaseIcon icon="ph--minus" size="xs" />
-          </button>
-        </div>
       </div>
       <div class="diff-content added-content">
         <pre><code><template v-if="inlineDiff"><span
