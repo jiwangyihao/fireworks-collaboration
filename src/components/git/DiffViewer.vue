@@ -116,60 +116,6 @@ const selection = ref<IDiffSelection>({
 const isDragging = ref(false);
 const hoveredRowIndex = ref(-1);
 
-// === Overlay 按钮（Stage/Discard） ===
-interface OverlayButton {
-  id: string;
-  changeIndex: number;
-  /** 按钮绑定到哪一行（rows 的索引） */
-  rowIndex: number;
-  isDeletion: boolean;
-  change: IChangeRange;
-}
-
-const overlayButtons = computed<OverlayButton[]>(() => {
-  if (!props.path) return [];
-
-  const buttons: OverlayButton[] = [];
-  const diffChanges = changes.value;
-  const allRows = rows.value;
-
-  for (let ci = 0; ci < diffChanges.length; ci++) {
-    const change = diffChanges[ci];
-    const isDeletion =
-      change.modifiedEndLine === 0 ||
-      change.modifiedEndLine < change.modifiedStartLine;
-
-    // 找到此 change 对应的第一行在 rows 中的索引
-    const rowIndex = allRows.findIndex((row) => {
-      if (
-        row.type === DiffRowType.Deleted ||
-        row.type === DiffRowType.Modified
-      ) {
-        const lineNum =
-          row.type === DiffRowType.Deleted
-            ? row.data.lineNumber
-            : row.beforeData.lineNumber;
-        return lineNum === change.originalStartLine;
-      }
-      if (row.type === DiffRowType.Added) {
-        return row.data.lineNumber === change.modifiedStartLine;
-      }
-      return false;
-    });
-
-    if (rowIndex >= 0) {
-      buttons.push({
-        id: `btn-${ci}`,
-        changeIndex: ci,
-        rowIndex,
-        isDeletion,
-        change,
-      });
-    }
-  }
-  return buttons;
-});
-
 // === 搜索功能 ===
 const searchVisible = ref(false);
 const searchQuery = ref("");
@@ -426,36 +372,6 @@ const isRowSelected = (index: number): boolean => {
   return index >= start && index <= end;
 };
 
-// === 选区浮动操作栏 ===
-/** 选区中是否包含变更行（用来决定是否显示 Stage/Discard 按钮） */
-const selectionHasChanges = computed(() => {
-  if (!selection.value.active) return false;
-  const start = Math.min(selection.value.startIndex, selection.value.endIndex);
-  const end = Math.max(selection.value.startIndex, selection.value.endIndex);
-  for (let i = start; i <= end; i++) {
-    const row = rows.value[i];
-    if (
-      row &&
-      (row.type === DiffRowType.Added ||
-        row.type === DiffRowType.Deleted ||
-        row.type === DiffRowType.Modified)
-    ) {
-      return true;
-    }
-  }
-  return false;
-});
-
-/** 选区操作栏的位置（基于选区第一行） */
-const selectionActionTop = computed(() => {
-  if (!selection.value.active) return "0px";
-  const startIdx = Math.min(
-    selection.value.startIndex,
-    selection.value.endIndex,
-  );
-  return `${startIdx * 20}px`;
-});
-
 /** 根据选区范围构造一个对应的 IChangeRange（用于 patch 生成） */
 const getSelectionChangeRange = (): IChangeRange | null => {
   if (!selection.value.active) return null;
@@ -497,11 +413,6 @@ const getSelectionChangeRange = (): IChangeRange | null => {
     modifiedStartLine: modStart === Infinity ? 0 : modStart,
     modifiedEndLine: modEnd === 0 ? 0 : modEnd,
   };
-};
-
-// === 找到 change 对应的 row 位置（用于 overlay 按钮定位） ===
-const getButtonTop = (btn: OverlayButton): string => {
-  return `${btn.rowIndex * 20}px`;
 };
 
 // === Stage / Unstage / Discard ===
@@ -906,49 +817,6 @@ const handleDiscardHunk = async (change: IChangeRange) => {
     console.error("Failed to discard hunk", e);
   }
 };
-
-// === 按钮点击处理 ===
-const handleStageClick = (btn: OverlayButton) => {
-  handleStageHunk(btn.change);
-};
-
-const handleDiscardClick = (btn: OverlayButton) => {
-  if (props.isStaged) {
-    handleUnstageHunk(btn.change);
-  } else {
-    handleDiscardHunk(btn.change);
-  }
-};
-
-/** 选区内的 Stage 操作 */
-const handleSelectionStage = () => {
-  const change = getSelectionChangeRange();
-  if (!change) return;
-  handleStageHunk(change);
-  selection.value = {
-    startIndex: -1,
-    endIndex: -1,
-    side: "LEFT",
-    active: false,
-  };
-};
-
-/** 选区内的 Discard / Unstage 操作 */
-const handleSelectionDiscard = () => {
-  const change = getSelectionChangeRange();
-  if (!change) return;
-  if (props.isStaged) {
-    handleUnstageHunk(change);
-  } else {
-    handleDiscardHunk(change);
-  }
-  selection.value = {
-    startIndex: -1,
-    endIndex: -1,
-    side: "LEFT",
-    active: false,
-  };
-};
 </script>
 
 <template>
@@ -1057,72 +925,6 @@ const handleSelectionDiscard = () => {
           @expand-fold="expandFold"
         />
       </div>
-
-      <!-- Overlay 按钮（仅变更管理模式显示） -->
-      <div v-if="path && showStaging" class="overlay-buttons-container">
-        <!-- 选区操作栏（选中行时显示） -->
-        <div
-          v-if="selection.active && selectionHasChanges"
-          class="button-group selection-actions"
-          :style="{ top: selectionActionTop }"
-        >
-          <!-- Discard/Unstage -->
-          <div
-            class="tooltip tooltip-right z-50 hover:z-51"
-            :data-tip="isStaged ? '取消暂存选中行' : '丢弃选中行'"
-          >
-            <button class="discard-hunk-btn" @click="handleSelectionDiscard">
-              <svg viewBox="0 0 24 24" fill="currentColor">
-                <path d="M19 13H5v-2h14v2z" />
-              </svg>
-            </button>
-          </div>
-          <!-- Stage（仅未暂存时） -->
-          <div
-            v-if="!isStaged"
-            class="tooltip tooltip-right z-50 hover:z-51"
-            :data-tip="'暂存选中行'"
-          >
-            <button class="stage-hunk-btn" @click="handleSelectionStage">
-              <svg viewBox="0 0 24 24" fill="currentColor">
-                <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- Per-hunk 按钮（无选区时显示） -->
-        <template v-if="!selection.active">
-          <div
-            v-for="btn in overlayButtons"
-            :key="btn.id"
-            class="button-group"
-            :style="{ top: getButtonTop(btn) }"
-          >
-            <div
-              class="tooltip tooltip-right z-50 hover:z-51"
-              :data-tip="isStaged ? '取消暂存此变更' : '丢弃此变更'"
-            >
-              <button class="discard-hunk-btn" @click="handleDiscardClick(btn)">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M19 13H5v-2h14v2z" />
-                </svg>
-              </button>
-            </div>
-            <div
-              v-if="!isStaged"
-              class="tooltip tooltip-right z-50 hover:z-51"
-              :data-tip="btn.isDeletion ? '暂存此删除' : '暂存此变更'"
-            >
-              <button class="stage-hunk-btn" @click="handleStageClick(btn)">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </template>
-      </div>
     </div>
   </div>
 </template>
@@ -1144,66 +946,6 @@ const handleSelectionDiscard = () => {
 
 .diff-table {
   min-width: 100%;
-}
-
-/* === Overlay 按钮 === */
-.overlay-buttons-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 24px;
-  height: 100%;
-  pointer-events: none;
-  z-index: 10;
-}
-
-.button-group {
-  position: absolute;
-  display: flex;
-  left: 2px;
-  flex-direction: row;
-  gap: 2px;
-  pointer-events: auto;
-  z-index: 50;
-}
-
-.stage-hunk-btn,
-.discard-hunk-btn {
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    transform 0.1s,
-    filter 0.1s;
-}
-
-.stage-hunk-btn {
-  background-color: var(--color-primary);
-  color: var(--color-primary-content);
-}
-
-.discard-hunk-btn {
-  background-color: var(--color-error);
-  color: var(--color-error-content);
-}
-
-.stage-hunk-btn svg,
-.discard-hunk-btn svg {
-  width: 12px;
-  height: 12px;
-}
-
-.stage-hunk-btn:hover,
-.discard-hunk-btn:hover {
-  filter: brightness(0.85);
-  transform: scale(1.15);
-  z-index: 51;
 }
 
 /* === 搜索栏 === */

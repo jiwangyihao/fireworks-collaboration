@@ -41,6 +41,7 @@ const emit = defineEmits<{
   (e: "comment-click", index: number, side: "LEFT" | "RIGHT"): void;
   (e: "expand-fold", index: number): void;
   (e: "stage-line-click", index: number, side: "LEFT" | "RIGHT"): void;
+  (e: "discard-line-click", index: number, side: "LEFT" | "RIGHT"): void;
 }>();
 
 /** 行号格式化，右对齐补空格 */
@@ -92,6 +93,10 @@ const onCommentClick = (side: "LEFT" | "RIGHT") => {
 
 const onStageLineClick = (side: "LEFT" | "RIGHT") => {
   emit("stage-line-click", props.index, side);
+};
+
+const onDiscardLineClick = (side: "LEFT" | "RIGHT") => {
+  emit("discard-line-click", props.index, side);
 };
 </script>
 
@@ -215,13 +220,28 @@ const onStageLineClick = (side: "LEFT" | "RIGHT") => {
           +
         </button>
         <button
-          v-if="showStaging && isHovered"
-          class="stage-line-btn"
-          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
-          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn stage-btn"
+          title="暂存此行"
           @click.stop="onStageLineClick('RIGHT')"
         >
-          {{ isStaged ? "−" : "+" }}
+          +
+        </button>
+        <button
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn discard-btn"
+          title="丢弃此行"
+          @click.stop="onDiscardLineClick('RIGHT')"
+        >
+          ×
+        </button>
+        <button
+          v-if="showStaging && isHovered && isStaged"
+          class="stage-line-btn unstage-btn"
+          title="取消暂存此行"
+          @click.stop="onStageLineClick('RIGHT')"
+        >
+          −
         </button>
       </div>
       <div class="diff-content added-content">
@@ -263,13 +283,28 @@ const onStageLineClick = (side: "LEFT" | "RIGHT") => {
           +
         </button>
         <button
-          v-if="showStaging && isHovered"
-          class="stage-line-btn"
-          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
-          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn stage-btn"
+          title="暂存此行"
           @click.stop="onStageLineClick('LEFT')"
         >
-          {{ isStaged ? "−" : "+" }}
+          +
+        </button>
+        <button
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn discard-btn"
+          title="丢弃此行"
+          @click.stop="onDiscardLineClick('LEFT')"
+        >
+          ×
+        </button>
+        <button
+          v-if="showStaging && isHovered && isStaged"
+          class="stage-line-btn unstage-btn"
+          title="取消暂存此行"
+          @click.stop="onStageLineClick('LEFT')"
+        >
+          −
         </button>
       </div>
       <div class="diff-content deleted-content">
@@ -315,13 +350,28 @@ const onStageLineClick = (side: "LEFT" | "RIGHT") => {
           +
         </button>
         <button
-          v-if="showStaging && isHovered"
-          class="stage-line-btn"
-          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
-          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn stage-btn"
+          title="暂存此行"
           @click.stop="onStageLineClick('LEFT')"
         >
-          {{ isStaged ? "−" : "+" }}
+          +
+        </button>
+        <button
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn discard-btn"
+          title="丢弃此行"
+          @click.stop="onDiscardLineClick('LEFT')"
+        >
+          ×
+        </button>
+        <button
+          v-if="showStaging && isHovered && isStaged"
+          class="stage-line-btn unstage-btn"
+          title="取消暂存此行"
+          @click.stop="onStageLineClick('LEFT')"
+        >
+          −
         </button>
       </div>
       <div class="diff-content deleted-content">
@@ -352,13 +402,28 @@ const onStageLineClick = (side: "LEFT" | "RIGHT") => {
           +
         </button>
         <button
-          v-if="showStaging && isHovered"
-          class="stage-line-btn"
-          :class="isStaged ? 'unstage-btn' : 'stage-btn'"
-          :title="isStaged ? '取消暂存此行' : '暂存此行'"
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn stage-btn"
+          title="暂存此行"
           @click.stop="onStageLineClick('RIGHT')"
         >
-          {{ isStaged ? "−" : "+" }}
+          +
+        </button>
+        <button
+          v-if="showStaging && isHovered && !isStaged"
+          class="stage-line-btn discard-btn"
+          title="丢弃此行"
+          @click.stop="onDiscardLineClick('RIGHT')"
+        >
+          ×
+        </button>
+        <button
+          v-if="showStaging && isHovered && isStaged"
+          class="stage-line-btn unstage-btn"
+          title="取消暂存此行"
+          @click.stop="onStageLineClick('RIGHT')"
+        >
+          −
         </button>
       </div>
       <div class="diff-content added-content">
@@ -654,43 +719,57 @@ const onStageLineClick = (side: "LEFT" | "RIGHT") => {
 /* === 行级暂存按钮 === */
 .stage-line-btn {
   position: absolute;
-  left: 2px;
   top: 50%;
   transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: 50%;
   color: white;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: bold;
   line-height: 1;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
   transition: transform 0.1s ease;
   z-index: 10;
 }
 
+/* 暂存按钮：第一个位置 */
 .stage-btn {
+  left: 2px;
   background-color: #2da44e;
 }
 
 .stage-btn:hover {
-  transform: translateY(-50%) scale(1.15);
+  transform: translateY(-50%) scale(1.2);
   background-color: #1a7f37;
 }
 
-.unstage-btn {
+/* 丢弃按钮：第二个位置，紧挨暂存按钮 */
+.discard-btn {
+  left: 18px;
   background-color: #cf222e;
 }
 
-.unstage-btn:hover {
-  transform: translateY(-50%) scale(1.15);
+.discard-btn:hover {
+  transform: translateY(-50%) scale(1.2);
   background-color: #a40e26;
+}
+
+/* 取消暂存按钮：居中位置 */
+.unstage-btn {
+  left: 2px;
+  background-color: #bf8700;
+}
+
+.unstage-btn:hover {
+  transform: translateY(-50%) scale(1.2);
+  background-color: #9a6700;
 }
 
 /* === 行内差异高亮（word-level diff） === */
