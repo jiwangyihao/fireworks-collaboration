@@ -9,8 +9,6 @@
 ### 目标
 
 - **完善 Git 工作流**：提供图形化的暂存、提交、推送、拉取体验，降低非技术用户使用 Git 的门槛。
-- **可视化冲突解决**：当协同产生冲突时，提供直观的 UI 辅助用户解决，避免命令行操作。
-- **工程化质量保障**：引入 Playwright 端到端测试，建立自动化测试基准。
 - **性能优化**：解决大文件/长列表场景下的性能瓶颈。
 
 ### 范围
@@ -23,24 +21,21 @@
 | **PR 工作流**    | 本地提交 -> Push 自 Fork -> 创建 PR -> 自动追踪状态 -> 合并后清理      |
 | **同步控制台**   | Push/Pull (同步 Fork 与 Upstream)、领先/落后提交数显示                 |
 | **Diff 视图**    | 查看工作区变更（Unstaged）和暂存区变更（Staged）的差异                 |
-| **冲突解决 UI**  | 冲突文件列表、Accept Current/Incoming 操作、冲突标记高亮               |
-| **E2E 测试框架** | Playwright 环境搭建、关键路径自动化测试用例                            |
 | **性能优化**     | 虚拟滚动 (Virtual Scroll)、大文件分片加载                              |
 
 **不包含（推迟）**
 
-| 模块                    | 推迟至            |
-| :---------------------- | :---------------- |
-| **Git 分支管理高级 UI** | E5 (除基础切换外) |
-| **Git Blame/History**   | E5                |
-| **实时协同 (Yjs/CRDT)** | 未来规划          |
+| 模块                    | 推迟至                     |
+| :---------------------- | :------------------------- |
+| **Git 分支管理高级 UI** | E5 (除基础切换外)          |
+| **Git Blame/History**   | E5                         |
+| **冲突解决 UI**         | 待编辑器全部开发完毕后开发 |
+| **实时协同 (Yjs/CRDT)** | 未来规划                   |
 
 ### 成功标准
 
 1. 用户可以完成 "修改 -> 暂存 -> 提交 -> 推送" 的完整闭环，无需离开编辑器。
-2. 遇到 Git 冲突时，系统能识别并在 UI 中提示，用户可通过点击按钮选择保留哪一方。
-3. Playwright 测试能够在 CI 或本地环境中稳定运行，覆盖核心编辑与 Git 流程。
-4. 编辑器在加载大型文档树（>1000 节点）时无明显卡顿。
+2. 编辑器在加载大型文档树（>1000 节点）时无明显卡顿。
 
 ---
 
@@ -53,8 +48,7 @@
 现有后端已支持基础 Git 操作，需新增以下能力：
 
 - `git_diff`: 获取文件的具体变更内容（Diff Patch），支持 Staged vs Head 和 Workdir vs Staged。
-- `git_resolve`: 标记文件冲突已解决（`git add`）。
-- `git_status` (增强): 确保能明确返回冲突类型（Ours/Theirs）。
+- `git_status` (增强): 确保能明确返回冲突类型（Ours/Theirs），为后续冲突解决做铺垫。
 
 #### B. 前端组件设计
 
@@ -64,8 +58,7 @@ src/components/git/
 ├── CollaborationControlPanel.vue # [Renamed] 综合协作模态框 (Commit, Sync, PR)
 ├── PrStatusWidget.vue            # [New] PR 状态追踪组件 (Open/Merged)
 ├── DiffViewer.vue                # CodeMirror Merge View
-├── AICommitPanel.vue             # AI 辅写 (内置于 ControlPanel)
-└── ConflictResolver.vue          # 冲突解决视图
+└── AICommitPanel.vue             # AI 辅写 (内置于 ControlPanel)
 ```
 
 #### C. AI 服务架构 (E3.3 Completed)
@@ -196,7 +189,6 @@ src/components/git/
     - 你的 Review 状态 (Pending/Submitted)。
   - **CI/CD Checks**: 实时展示 GitHub Actions 运行状态 (Pending/Success/Failure)。
 - [ ] **前端：Action Bar**
-  - **Merge**: 支持 Merge/Squash/Rebase (根据 Repo 设置)。
   - **View Files**: 跳转到 Diff 视图查看所有变更。
 
 ## 3. 详细子模块设计
@@ -253,7 +245,7 @@ src/components/git/
   - Actions: `commit`, `generateAiMessage`.
 - **`usePrContext(branch)`**:
   - State: `currentPr`, `reviews`, `comments`, `checks`.
-  - Actions: `fetchPrDetails`, `submitReview`, `mergePr`.
+  - Actions: `fetchPrDetails`, `submitReview`.
 - **`useBranchLock()`**:
   - Purpose: 实现 "One-Shot Branch" 逻辑。
   - Logic: 检查 KV Store 与 Remote 状态，决定是否锁定 PR 创建。
@@ -290,7 +282,7 @@ src/components/git/
 async function listReviewComments(
   owner,
   repo,
-  pullNumber
+  pullNumber,
 ): Promise<ReviewComment[]>;
 
 // 获取 Checks (GitHub Actions)
@@ -302,7 +294,7 @@ async function submitReview(
   repo,
   pullNumber,
   event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
-  body?
+  body?,
 ): Promise<any>;
 
 // 应用 Suggestion (高级)
@@ -332,7 +324,7 @@ async function applySuggestion(file, suggestionContent): Promise<void>;
     - **Create Mode**: 显示 "PR 准备清单" (Branch Check, Push Check) 或简要的 Guidelines。
     - **Detail Mode**: **Reviewers 列表** (状态图标), **Checks 概览** (CI 状态), Labels, Assignees。
     - **Archived Mode**: 只读的 Merge Commit 信息。
-  - **底部**: `Action Bar` (Merge 按钮 / Create 按钮的辅助入口)。
+  - **底部**: `Action Bar` (Create 按钮的辅助入口)。
 
 - **Main Content (col-span-9)**: 聚焦 **"内容生产与消费"**
   - **Create Mode**:
@@ -382,62 +374,6 @@ interface GitState {
 - 用户在 Timeline 看到 "Changes Requested" -> 点击跳转代码 -> 修改 -> Commit -> Push。
 - Push 后自动触发 GitHub重新运行 Checks -> 轮询检测到 Status 变更为 Running。
 
-#### 4. 合并 (Merge)
-
-- 当 `mergeable=true` && `checks=success` && `reviews=approved` -> Merge 按钮点亮。
-- 点击 Merge -> 调用 API -> 成功 -> 切换至 Archived Mode -> 提示删除分支。
-
-### 3.8 E2E 测试策略 (Playwright)
-
-#### 环境搭建
-
-1. **初始化**: `npm init playwright@latest` (TypeScript, test folder: `tests/e2e`).
-2. **Config (`playwright.config.ts`)**:
-   ```typescript
-   export default defineConfig({
-     webServer: {
-       command: "npm run dev",
-       port: 1420,
-       reuseExistingServer: !process.env.CI,
-     },
-     use: {
-       baseURL: "http://localhost:1420",
-     },
-   });
-   ```
-3. **Fixture**: 使用 `test/fixtures.ts` 封装临时的 Git 仓库创建逻辑，确保测试隔离。
-
-#### 关键场景 (`tests/e2e/git.spec.ts`)
-
-- **Commit Flow**: Modify File -> Check Status -> Stage -> Commit -> Verify Log.
-- **Conflict UI**: Mock conflicted file state -> Verify `ConflictResolver` is visible.
-
-### 3.9 冲突解决技术实现 (Conflict Resolution)
-
-#### 后端检测 (`src-tauri/src/core/git/default_impl/status.rs`)
-
-- **Conflict Detection**:
-  - `git2::StatusOptions` 开启 `include_unmodified(true)` 以获取完整状态。
-  - 检查 `status.contains(git2::Status::CONFLICTED)`.
-  - 具体的冲突类型 (Ours/Theirs/Both) 需通过 `index.get_path(path, stage)` 判定:
-    - Stage 1: Ancestor
-    - Stage 2: Ours
-    - Stage 3: Theirs
-  - 增强 `git_status` 返回结构，新增 `conflict_details: Option<{ ours: bool, theirs: bool }>`。
-
-#### 前端交互 (`ConflictResolver.vue`)
-
-- **State**:
-  - 监听 `gitStore.files` 中状态为 `conflicted` 的文件。
-- **Resolution Strategy**:
-  - **Accept Ours (`--ours`)**:
-    - Backend: `git checkout --ours <path>` && `git add <path>`.
-  - **Accept Theirs (`--theirs`)**:
-    - Backend: `git checkout --theirs <path>` && `git add <path>`.
-  - **Manual Resolve**:
-    - 用户手动编辑文件移除 `<<<<<<<` 标记。
-    - 点击 "Mark as Resolved" -> Backend `git add <path>`.
-
 ### 3.10 性能优化方案 (Performance)
 
 #### 虚拟滚动 (Virtual Scroll)
@@ -459,8 +395,7 @@ interface GitState {
 
 ## 4. 风险与缓解
 
-| 风险点                 | 等级 | 缓解措施                                                                   |
-| :--------------------- | :--- | :------------------------------------------------------------------------- |
-| **冲突逻辑复杂**       | 高   | 初期仅提供 "Accept Ours/Theirs" 简化策略，文本级合并留给高级用户手动操作。 |
-| **Monaco Diff 体积大** | 中   | 考虑使用轻量级 `diff2html` 或按需异步加载 Monaco。                         |
-| **Git 锁竞争**         | 中   | 后端已实现任务队列，确保 Git 操作串行化。前端需添加 Loading 状态遮罩。     |
+| 风险点                 | 等级 | 缓解措施                                                               |
+| :--------------------- | :--- | :--------------------------------------------------------------------- |
+| **Monaco Diff 体积大** | 中   | 考虑使用轻量级 `diff2html` 或按需异步加载 Monaco。                     |
+| **Git 锁竞争**         | 中   | 后端已实现任务队列，确保 Git 操作串行化。前端需添加 Loading 状态遮罩。 |

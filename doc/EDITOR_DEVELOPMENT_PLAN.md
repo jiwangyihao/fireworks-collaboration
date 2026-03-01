@@ -525,13 +525,12 @@ src/
 └── components/
     └── git/
         ├── CommitPanel.vue           提交面板
-        └── ConflictResolver.vue      冲突解决
 ```
 
 **交付物**：
 
 - [ ] 一键提交 + 推送
-- [ ] 可视化冲突解决
+- [ ] 可视化冲突解决（已推迟到编辑器主体完成后）
 
 ---
 
@@ -1054,10 +1053,10 @@ defineProps<Props>();
 import { createComponentMetaChecker } from "vue-component-meta";
 
 async function discoverVueComponents(
-  projectPath: string
+  projectPath: string,
 ): Promise<ComponentInfo[]> {
   const checker = createComponentMetaChecker(
-    path.join(projectPath, "tsconfig.json")
+    path.join(projectPath, "tsconfig.json"),
   );
 
   const componentsDir = path.join(projectPath, ".vitepress/theme/components");

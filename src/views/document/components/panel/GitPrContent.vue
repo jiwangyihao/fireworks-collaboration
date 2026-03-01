@@ -99,6 +99,24 @@ const formattedCommentLinesText = computed(() => {
   return `评论代码行 ${startPrefix}${diffCommentLines.value.startLine}-${endPrefix}${diffCommentLines.value.endLine}`;
 });
 
+const formatCommentRange = (comment: any) => {
+  if (!comment) return "";
+  const endSide = comment.side || "RIGHT";
+  const startSide = comment.start_side || endSide;
+  const endPrefix = endSide === "LEFT" ? "L" : "R";
+  const startPrefix = startSide === "LEFT" ? "L" : "R";
+  const endLine = comment.line ?? comment.original_line;
+  const startLine = comment.start_line ?? comment.original_start_line;
+
+  if (startLine && startLine !== endLine) {
+    return `${startPrefix}${startLine} - ${endPrefix}${endLine}`;
+  }
+  if (endLine !== undefined && endLine !== null) {
+    return `${endPrefix}${endLine}`;
+  }
+  return "";
+};
+
 // PR File Diff Loading
 const handleSelectPrFile = async (file: any) => {
   selectedPrFile.value = file.filename;
@@ -1002,27 +1020,39 @@ const handleMenuAction = async (
                   <!-- Review Comment Context -->
                   <div
                     v-if="group.event.event === 'line-commented'"
-                    class="bg-base-200/50 rounded p-2 mb-3 border border-base-200 text-xs"
+                    class="rounded-md mb-3 border border-base-300 text-xs overflow-hidden bg-base-100"
                   >
                     <div
-                      class="flex items-center gap-2 mb-1 cursor-pointer hover:underline"
-                      @click="
-                        activeDetailTab = 'files';
-                        handleSelectPrFile({ filename: group.event.path });
-                      "
+                      class="bg-base-200/50 px-3 py-2 border-b border-base-200 flex items-center justify-between"
                     >
-                      <BaseIcon
-                        icon="ph--file-code"
-                        class="w-3.5 h-3.5 text-base-content/70"
-                      />
-                      <span
-                        class="font-mono font-semibold text-base-content/80"
-                        >{{ group.event.path }}</span
+                      <div
+                        class="flex items-center gap-2 cursor-pointer hover:underline text-base-content/80 font-semibold"
+                        @click="
+                          activeDetailTab = 'files';
+                          handleSelectPrFile({ filename: group.event.path });
+                        "
                       >
+                        <BaseIcon
+                          icon="ph--file-code"
+                          class="w-3.5 h-3.5 text-base-content/70"
+                        />
+                        <span class="font-mono">{{ group.event.path }}</span>
+                      </div>
+                      <span class="text-base-content/50">{{
+                        formatCommentRange(group.event)
+                      }}</span>
                     </div>
                     <DiffSnippet
                       v-if="group.event.diff_hunk"
                       :diff-hunk="group.event.diff_hunk"
+                      :line="(group.event as any).line"
+                      :start-line="(group.event as any).start_line"
+                      :original-line="(group.event as any).original_line"
+                      :original-start-line="
+                        (group.event as any).original_start_line
+                      "
+                      :side="(group.event as any).side"
+                      :start-side="(group.event as any).start_side"
                     />
                   </div>
 
@@ -1266,11 +1296,11 @@ const handleMenuAction = async (
                       @click="
                         startReply(group.event.id, group.event.body || '')
                       "
-                      class="cursor-text text-sm text-base-content/50 border-[1.5px] border-base-300 rounded-md px-3 py-2 hover:bg-base-200/50 transition-colors flex items-center gap-2"
+                      class="cursor-text text-xs text-base-content/50 border-[1.5px] border-base-300 rounded-md px-2 py-1.5 hover:bg-base-200/50 transition-colors flex items-center gap-2"
                     >
                       <img
                         :src="projectStore.currentUserAvatar || ''"
-                        class="w-5 h-5 rounded-full opacity-70"
+                        class="w-4 h-4 rounded-full opacity-70"
                       />
                       <span>回复...</span>
                     </div>
@@ -1454,40 +1484,35 @@ const handleMenuAction = async (
                           <div
                             v-for="thread in event.threads"
                             :key="thread.root.id"
-                            class="bg-base-100 border-2 border-base-content/15 rounded-md p-3 text-sm relative"
+                            class="bg-base-100 border border-base-300 rounded-lg overflow-hidden text-sm relative"
                           >
                             <!-- --- ROOT COMMENT --- -->
                             <!-- File Context Header -->
                             <div
-                              class="bg-base-200/50 -mx-3 -mt-3 mb-2 px-2 p-1 border-b border-base-200 flex items-center justify-between gap-2 text-xs"
+                              class="bg-base-200/50 px-3 py-2 border-b border-base-200 flex items-center justify-between text-xs"
                             >
-                              <div class="flex flex-col gap-1 flex-1 min-w-0">
-                                <div
-                                  class="flex items-center gap-1 cursor-pointer hover:underline"
-                                  @click="
-                                    activeDetailTab = 'files';
-                                    handleSelectPrFile({
-                                      filename: thread.root.path,
-                                    });
-                                  "
-                                >
-                                  <BaseIcon
-                                    icon="ph--file-code"
-                                    class="w-3.5 h-3.5 text-base-content/70 shrink-0"
-                                  />
-                                  <span
-                                    class="font-mono font-semibold text-base-content/80 truncate"
-                                    >{{ thread.root.path }}</span
-                                  >
-                                </div>
-                                <DiffSnippet
-                                  v-if="thread.root.diff_hunk"
-                                  :diff-hunk="thread.root.diff_hunk"
+                              <div
+                                class="flex items-center gap-1 cursor-pointer hover:underline text-base-content/80 truncate mr-2"
+                                @click="
+                                  activeDetailTab = 'files';
+                                  handleSelectPrFile({
+                                    filename: thread.root.path,
+                                  });
+                                "
+                              >
+                                <BaseIcon
+                                  icon="ph--file-code"
+                                  class="w-3.5 h-3.5 text-base-content/70 shrink-0"
                                 />
+                                <span
+                                  class="font-mono font-semibold truncate"
+                                  >{{ thread.root.path }}</span
+                                >
                               </div>
-
-                              <!-- Header Actions -->
                               <div class="flex items-center gap-2 shrink-0">
+                                <span class="text-base-content/50">{{
+                                  formatCommentRange(thread.root)
+                                }}</span>
                                 <span
                                   v-if="
                                     getAuthorAssociationBadge(
@@ -1513,7 +1538,7 @@ const handleMenuAction = async (
                                   Author
                                 </span>
                                 <button
-                                  class="btn btn-ghost btn-xs btn-circle"
+                                  class="btn btn-ghost btn-xs btn-circle h-6 w-6"
                                   @click="
                                     openMenu(
                                       $event,
@@ -1530,8 +1555,25 @@ const handleMenuAction = async (
                               </div>
                             </div>
 
+                            <div class="border-b border-base-200">
+                              <DiffSnippet
+                                v-if="thread.root.diff_hunk"
+                                :diff-hunk="thread.root.diff_hunk"
+                                :line="(thread.root as any).line"
+                                :start-line="(thread.root as any).start_line"
+                                :original-line="
+                                  (thread.root as any).original_line
+                                "
+                                :original-start-line="
+                                  (thread.root as any).original_start_line
+                                "
+                                :side="(thread.root as any).side"
+                                :start-side="(thread.root as any).start_side"
+                              />
+                            </div>
+
                             <!-- Root Comment Body -->
-                            <div class="flex items-center gap-2 mb-2">
+                            <div class="flex items-center gap-2 mb-2 px-3 pt-1">
                               <div class="flex items-center gap-2">
                                 <img
                                   :src="
@@ -1552,7 +1594,10 @@ const handleMenuAction = async (
                               </div>
                             </div>
 
-                            <div v-if="editingCommentId === thread.root.id">
+                            <div
+                              v-if="editingCommentId === thread.root.id"
+                              class="px-3"
+                            >
                               <MdEditor
                                 v-model="editingContent"
                                 placeholder="Edit comment..."
@@ -1573,15 +1618,16 @@ const handleMenuAction = async (
                                 </button>
                               </div>
                             </div>
-                            <MarkdownRenderer
-                              v-else
-                              :content="thread.root.body || ''"
-                            />
+                            <div v-else class="px-3 pb-2">
+                              <MarkdownRenderer
+                                :content="thread.root.body || ''"
+                              />
+                            </div>
 
                             <!-- --- REPLIES --- -->
                             <div
                               v-if="thread.replies && thread.replies.length > 0"
-                              class="mt-3 pl-4 border-l-2 border-base-200 flex flex-col gap-3"
+                              class="pl-4 border-l-2 border-base-200 flex flex-col gap-3 mx-3 mb-3 mt-1"
                             >
                               <div
                                 v-for="reply in thread.replies"
@@ -1686,7 +1732,9 @@ const handleMenuAction = async (
                             </div>
 
                             <!-- --- REPLY ACTION --- -->
-                            <div class="mt-3 pl-4 border-l-2 border-base-200">
+                            <div
+                              class="mt-3 pl-4 border-l-2 border-base-200 mx-3 mb-3"
+                            >
                               <div
                                 v-if="replyingCommentId === thread.root.id"
                                 class="border border-base-300 rounded-md bg-base-100"
@@ -1852,7 +1900,7 @@ const handleMenuAction = async (
           </div>
 
           <!-- Comment Box (简化版) -->
-          <div class="space-y-2">
+          <div class="space-y-2 pb-8">
             <MdEditor
               class="h-64"
               v-model="newComment"
