@@ -292,6 +292,7 @@ const onContainerClick = (e: MouseEvent) => {
 };
 
 const onGutterDoubleClick = (index: number, side: "LEFT" | "RIGHT") => {
+  if (!props.showStaging && !props.showComments) return;
   const row = rows.value[index];
   if (
     !row ||
@@ -335,6 +336,7 @@ const onGutterDoubleClick = (index: number, side: "LEFT" | "RIGHT") => {
 };
 
 const onGutterMouseDown = (index: number, side: "LEFT" | "RIGHT") => {
+  if (!props.showStaging && !props.showComments) return;
   // 允许任意行被选中（Hunk 除外）
   const row = rows.value[index];
   if (!row || row.type === DiffRowType.Hunk) {
@@ -716,6 +718,9 @@ const handleStageHunk = async (change: IChangeRange) => {
     }
   }
 
+  // 跟踪 body 循环中实际输出的最大原始行号，用于避免 post-context 重复
+  let maxBodyOrgLine = orgEnd;
+
   if (startRowIdx !== -1 && endRowIdx !== -1) {
     for (let i = startRowIdx; i <= endRowIdx; i++) {
       const row = rows.value[i];
@@ -724,18 +729,21 @@ const handleStageHunk = async (change: IChangeRange) => {
         : true; // 如果未指定，则默认全选
 
       if (row.type === DiffRowType.Context) {
+        maxBodyOrgLine = Math.max(maxBodyOrgLine, row.beforeLineNumber);
         patchBody += " " + row.content + "\n";
       } else if (row.type === DiffRowType.Added) {
         if (isSelected) {
           patchBody += "+" + row.data.content + "\n";
         }
       } else if (row.type === DiffRowType.Deleted) {
+        maxBodyOrgLine = Math.max(maxBodyOrgLine, row.data.lineNumber);
         if (isSelected) {
           patchBody += "-" + row.data.content + "\n";
         } else {
           patchBody += " " + row.data.content + "\n";
         }
       } else if (row.type === DiffRowType.Modified) {
+        maxBodyOrgLine = Math.max(maxBodyOrgLine, row.beforeData.lineNumber);
         if (isSelected) {
           patchBody += "-" + row.beforeData.content + "\n";
           patchBody += "+" + row.afterData.content + "\n";
@@ -744,6 +752,8 @@ const handleStageHunk = async (change: IChangeRange) => {
         }
       } else if (row.type === DiffRowType.FoldedContext) {
         // 折叠块：将其中的每一行作为上下文行输出
+        const foldLastOrgLine = row.beforeStartLine + row.foldedCount - 1;
+        maxBodyOrgLine = Math.max(maxBodyOrgLine, foldLastOrgLine);
         for (const foldedRow of row.foldedRows) {
           patchBody += " " + foldedRow.content + "\n";
         }
@@ -751,10 +761,25 @@ const handleStageHunk = async (change: IChangeRange) => {
     }
   }
 
-  // Post-context
+  // Post-context：从 body 实际覆盖到的最大行号之后开始，避免与折叠上下文重复
+  const effectivePostCtxStart = Math.max(postCtxStart, maxBodyOrgLine + 1);
+  const effectivePostCtxEnd = Math.min(
+    orgLineCount,
+    effectivePostCtxStart + CONTEXT_LINES - 1,
+  );
+
+  // 裁剪尾部空行
+  let finalPostCtxEnd = effectivePostCtxEnd;
+  while (
+    finalPostCtxEnd >= effectivePostCtxStart &&
+    orgLines[finalPostCtxEnd - 1]?.trim() === ""
+  ) {
+    finalPostCtxEnd--;
+  }
+
   for (
-    let i = postCtxStart;
-    i <= adjustedPostCtxEnd && i <= orgLineCount;
+    let i = effectivePostCtxStart;
+    i <= finalPostCtxEnd && i <= orgLineCount;
     i++
   ) {
     patchBody += " " + (orgLines[i - 1] ?? "") + "\n";
@@ -778,6 +803,35 @@ const handleStageHunk = async (change: IChangeRange) => {
   patch += patchBody;
 
   try {
+    console.log(
+      "[DEBUG handleStageHunk] orgStart:",
+      orgStart,
+      "orgEnd:",
+      orgEnd,
+      "modStart:",
+      modStart,
+      "modEnd:",
+      modEnd,
+    );
+    console.log(
+      "[DEBUG handleStageHunk] preCtxStart:",
+      preCtxStart,
+      "effectivePreCtxEnd:",
+      effectivePreCtxEnd,
+    );
+    console.log(
+      "[DEBUG handleStageHunk] postCtxStart:",
+      postCtxStart,
+      "adjustedPostCtxEnd:",
+      adjustedPostCtxEnd,
+    );
+    console.log(
+      "[DEBUG handleStageHunk] startRowIdx:",
+      startRowIdx,
+      "endRowIdx:",
+      endRowIdx,
+    );
+    console.log("[DEBUG handleStageHunk] patch:\n", patch);
     await gitStore.applyPatch(patch);
     emit("staged");
   } catch (e) {
