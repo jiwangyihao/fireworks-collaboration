@@ -216,15 +216,9 @@ const viewFileOnGitHub = async () => {
     <!-- Empty state when no commit selected -->
     <div
       v-if="!gitStore.selectedCommit"
-      class="flex-1 flex items-center justify-center text-base-content/50"
+      class="flex-1 flex items-center justify-center text-gray-400 text-sm"
     >
-      <div class="text-center">
-        <BaseIcon
-          icon="ph--clock-counter-clockwise"
-          class="w-12 h-12 mx-auto mb-2 opacity-20"
-        />
-        <p>Select a commit to view details</p>
-      </div>
+      未选择提交
     </div>
 
     <!-- Commit details -->
@@ -242,7 +236,7 @@ const viewFileOnGitHub = async () => {
             <div class="text-xs opacity-70 mt-1 flex gap-2">
               <span>{{ gitStore.selectedCommit.author }}</span>
               <span>
-                committed on
+                提交于
                 {{
                   new Date(
                     parseInt(gitStore.selectedCommit.date) * 1000,
@@ -266,7 +260,7 @@ const viewFileOnGitHub = async () => {
           <div
             class="p-2 bg-base-200 text-xs font-bold border-b border-base-300"
           >
-            Changed Files ({{ gitStore.commitFiles.length }})
+            变更文件 ({{ gitStore.commitFiles.length }})
           </div>
           <div class="flex-1 overflow-y-auto">
             <div
@@ -316,9 +310,9 @@ const viewFileOnGitHub = async () => {
           />
           <div
             v-else
-            class="absolute inset-0 flex items-center justify-center text-base-content/50"
+            class="absolute inset-0 flex items-center justify-center text-gray-400 text-sm"
           >
-            Select a file to view changes
+            未选择文件
           </div>
         </div>
       </div>
