@@ -117,10 +117,10 @@ const onDiscardHunkClick = () => {
   emit("discard-hunk-click", props.index);
 };
 
-/** 右侧 gutter 的动态宽度样式（仅需容纳行号） */
-const rightGutterStyle = computed(() => ({
-  width: `calc(${props.lineNumberWidth}ch + 8px)`,
-  minWidth: `calc(${props.lineNumberWidth}ch + 8px)`,
+/** 左右两侧 gutter 的动态宽度样式（根据行号位数自适应，保留足够的按钮展示空间） */
+const gutterStyle = computed(() => ({
+  width: `max(60px, calc(${props.lineNumberWidth}ch + 16px))`,
+  minWidth: `max(60px, calc(${props.lineNumberWidth}ch + 16px))`,
 }));
 </script>
 
@@ -137,7 +137,7 @@ const rightGutterStyle = computed(() => ({
     @mouseleave="onGutterMouseLeave"
   >
     <div class="diff-side diff-side-before hunk-side">
-      <div class="diff-gutter hunk-gutter">
+      <div class="diff-gutter hunk-gutter" :style="gutterStyle">
         <div
           v-if="showStaging && isHovered"
           class="gutter-actions"
@@ -185,7 +185,7 @@ const rightGutterStyle = computed(() => ({
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
     <div class="diff-side diff-side-after hunk-side">
-      <div class="diff-gutter hunk-gutter" :style="rightGutterStyle"></div>
+      <div class="diff-gutter hunk-gutter" :style="gutterStyle"></div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
   </div>
@@ -207,6 +207,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
@@ -280,7 +281,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="rightGutterStyle"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -313,6 +314,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter empty-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
@@ -381,7 +383,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="rightGutterStyle"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -414,6 +416,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter deleted-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
@@ -487,7 +490,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter empty-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="rightGutterStyle"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -514,6 +517,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter deleted-gutter"
         :class="{ 'gutter-hovered': isHovered }"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
@@ -591,7 +595,7 @@ const rightGutterStyle = computed(() => ({
       <div
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="rightGutterStyle"
+        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
@@ -617,7 +621,13 @@ const rightGutterStyle = computed(() => ({
     class="diff-row diff-row-folded"
   >
     <div class="diff-side diff-side-before folded-side">
-      <div class="diff-gutter folded-gutter">⋯</div>
+      <div
+        class="diff-gutter folded-gutter"
+        :style="gutterStyle"
+        @click="emit('expand-fold', index)"
+      >
+        ⋯
+      </div>
       <div
         class="diff-content folded-content"
         @click="emit('expand-fold', index)"
@@ -626,7 +636,13 @@ const rightGutterStyle = computed(() => ({
       </div>
     </div>
     <div class="diff-side diff-side-after folded-side">
-      <div class="diff-gutter folded-gutter" :style="rightGutterStyle">⋯</div>
+      <div
+        class="diff-gutter folded-gutter"
+        :style="gutterStyle"
+        @click="emit('expand-fold', index)"
+      >
+        ⋯
+      </div>
       <div
         class="diff-content folded-content"
         @click="emit('expand-fold', index)"
@@ -982,7 +998,7 @@ const rightGutterStyle = computed(() => ({
 .folded-gutter {
   background-color: var(--diff-hunk-gutter-bg);
   color: var(--diff-gutter-color);
-  cursor: default;
+  cursor: pointer;
   text-align: center;
   justify-content: center;
 }
