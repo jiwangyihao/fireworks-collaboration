@@ -14,6 +14,7 @@ import MdEditor from "../../common/MdEditor.vue";
 import DropdownMenu from "../../DropdownMenu.vue";
 import MenuItem from "../../MenuItem.vue";
 import DiffViewer from "../DiffViewer.vue";
+import DiffSnippet from "./diff/DiffSnippet.vue";
 import { useAttachmentUpload } from "../../../composables/useAttachmentUpload";
 import { useExternalLink } from "../../../composables/useExternalLink";
 
@@ -1019,12 +1020,10 @@ const handleMenuAction = async (
                         >{{ group.event.path }}</span
                       >
                     </div>
-                    <div
+                    <DiffSnippet
                       v-if="group.event.diff_hunk"
-                      class="font-mono text-[10px] leading-tight text-base-content/60 overflow-x-auto whitespace-pre bg-base-100 p-1 rounded border border-base-200 mt-1"
-                    >
-                      {{ group.event.diff_hunk }}
-                    </div>
+                      :diff-hunk="group.event.diff_hunk"
+                    />
                   </div>
 
                   <div class="flex items-center gap-2">
@@ -1481,12 +1480,10 @@ const handleMenuAction = async (
                                     >{{ thread.root.path }}</span
                                   >
                                 </div>
-                                <div
+                                <DiffSnippet
                                   v-if="thread.root.diff_hunk"
-                                  class="font-mono text-[10px] leading-tight text-base-content/60 overflow-x-auto whitespace-pre bg-base-100 p-1 rounded border border-base-200 mt-1"
-                                >
-                                  {{ thread.root.diff_hunk }}
-                                </div>
+                                  :diff-hunk="thread.root.diff_hunk"
+                                />
                               </div>
 
                               <!-- Header Actions -->
