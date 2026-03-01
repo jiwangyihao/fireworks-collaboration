@@ -566,6 +566,12 @@ const getSelectionChangeRange = (): IChangeRange | null => {
   };
 };
 
+/** 当前选区内是否包含至少一行实际对应的变更行（过滤掉仅选择了上下文行的无意义情况） */
+const hasSelectionChange = computed(() => {
+  if (!selection.value.active) return false;
+  return getSelectionChangeRange() !== null;
+});
+
 // === Stage / Unstage / Discard ===
 const handleStageHunk = async (change: IChangeRange) => {
   if (!props.path) return;
@@ -1357,7 +1363,10 @@ const onDiscardHunkClick = (hunkIndex: number) => {
           :show-staging="showStaging"
           :is-staged="isStaged"
           :show-actions-on-select="
-            selection.active && !isDragging && vRow.index === selection.endIndex
+            selection.active &&
+            !isDragging &&
+            vRow.index === selection.endIndex &&
+            hasSelectionChange
           "
           :style="{
             position: 'absolute',
@@ -1397,7 +1406,10 @@ const onDiscardHunkClick = (hunkIndex: number) => {
           :show-staging="showStaging"
           :is-staged="isStaged"
           :show-actions-on-select="
-            selection.active && !isDragging && index === selection.endIndex
+            selection.active &&
+            !isDragging &&
+            index === selection.endIndex &&
+            hasSelectionChange
           "
           @gutter-mousedown="onGutterMouseDown"
           @gutter-dblclick="onGutterDoubleClick"
