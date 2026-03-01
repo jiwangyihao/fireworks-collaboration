@@ -10,10 +10,7 @@ import { useProjectStore } from "@/stores/project";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { PROJECT_CONFIG } from "@/types/project";
-import {
-  getCommitLocation,
-  buildCommitUrl,
-} from "@/utils/commit-location";
+import { getCommitLocation, buildCommitUrl } from "@/utils/commit-location";
 import BaseIcon from "@/components/ui/BaseIcon.vue";
 import ContextMenu from "@/components/menu/ContextMenu.vue";
 import MenuItem from "@/components/menu/MenuItem.vue";
@@ -50,7 +47,7 @@ const copyShortSha = async () => {
   contextMenuOpen.value = false;
   await navigator.clipboard.writeText(
     contextMenuCommit.value.shortHash ||
-      contextMenuCommit.value.hash.slice(0, 7)
+      contextMenuCommit.value.hash.slice(0, 7),
   );
   toast.success("已复制短 SHA");
 };
@@ -68,7 +65,7 @@ const checkoutCommit = async () => {
       reference: contextMenuCommit.value.hash,
     });
     toast.success(
-      `已检出到 ${contextMenuCommit.value.shortHash || contextMenuCommit.value.hash.slice(0, 7)}`
+      `已检出到 ${contextMenuCommit.value.shortHash || contextMenuCommit.value.hash.slice(0, 7)}`,
     );
     await gitStore.refresh();
   } catch (e: any) {
@@ -84,7 +81,7 @@ const resetToCommit = async () => {
 
   if (
     !confirm(
-      `确定要将当前分支重置到 ${shortSha} 吗？\n警告：这将丢失所有未提交的更改 (Hard Reset)。`
+      `确定要将当前分支重置到 ${shortSha} 吗？\n警告：这将丢失所有未提交的更改 (Hard Reset)。`,
     )
   ) {
     return;
@@ -112,7 +109,7 @@ const revertCommit = async () => {
 
   if (
     !confirm(
-      `确定要撤销提交 ${shortSha} 吗？\n这将创建一个新的提交来撤销此更改。`
+      `确定要撤销提交 ${shortSha} 吗？\n这将创建一个新的提交来撤销此更改。`,
     )
   ) {
     return;
@@ -155,7 +152,7 @@ const viewCommitOnGitHub = async () => {
     PROJECT_CONFIG.UPSTREAM_REPO,
     upstreamUrl,
     forkOwner,
-    forkUrl
+    forkUrl,
   );
 
   if (result.location === "not-pushed") {
@@ -172,33 +169,46 @@ const viewCommitOnGitHub = async () => {
 
 <template>
   <div class="flex-1 flex flex-col overflow-hidden">
-    <div class="flex-1 overflow-y-auto">
-      <div
-        v-for="commit in gitStore.history"
-        :key="commit.hash"
-        class="px-3 py-2 border-b border-base-300 cursor-pointer hover:bg-base-200"
-        :class="{
-          '!bg-primary !text-primary-content':
-            gitStore.selectedCommit?.hash === commit.hash,
-        }"
-        @click="gitStore.selectCommit(commit)"
-        @contextmenu.prevent="openCommitContextMenu($event, commit)"
-      >
-        <div class="font-bold text-xs truncate">{{ commit.message }}</div>
-        <div
-          class="flex justify-between items-center mt-1 text-[10px] opacity-70"
+    <DynamicScroller
+      v-if="gitStore.history.length > 0"
+      :items="gitStore.history.map((c, i) => ({ ...c, id: c.hash, index: i }))"
+      :min-item-size="48"
+      class="flex-1"
+      key-field="id"
+    >
+      <template #default="{ item: commit, index, active }">
+        <DynamicScrollerItem
+          :item="commit"
+          :active="active"
+          :size-dependencies="[commit.hash, gitStore.selectedCommit?.hash]"
+          :data-index="index"
         >
-          <span>{{ commit.author }}</span>
-          <span>{{ commit.shortHash }}</span>
-        </div>
-      </div>
-      <div
-        v-if="gitStore.history.length === 0"
-        class="p-4 text-center text-xs text-base-content/50"
-      >
-        <span v-if="gitStore.loading">加载中...</span>
-        <span v-else>无提交记录</span>
-      </div>
+          <div
+            class="px-3 py-2 border-b border-base-300 cursor-pointer hover:bg-base-200"
+            :class="{
+              '!bg-primary !text-primary-content':
+                gitStore.selectedCommit?.hash === commit.hash,
+            }"
+            @click="gitStore.selectCommit(commit)"
+            @contextmenu.prevent="openCommitContextMenu($event, commit)"
+          >
+            <div class="font-bold text-xs truncate">{{ commit.message }}</div>
+            <div
+              class="flex justify-between items-center mt-1 text-[10px] opacity-70"
+            >
+              <span>{{ commit.author }}</span>
+              <span>{{ commit.shortHash }}</span>
+            </div>
+          </div>
+        </DynamicScrollerItem>
+      </template>
+    </DynamicScroller>
+    <div
+      v-if="gitStore.history.length === 0"
+      class="p-4 text-center text-xs text-base-content/50"
+    >
+      <span v-if="gitStore.loading">加载中...</span>
+      <span v-else>无提交记录</span>
     </div>
   </div>
 

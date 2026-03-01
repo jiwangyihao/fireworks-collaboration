@@ -72,7 +72,7 @@ const discardAllMode = ref(false); // true = discard all, false = discard single
 // Computed
 const isAiGenerating = computed(() => gitStore.aiGenerating);
 const aiGeneratingStatus = computed(
-  () => gitStore.aiGeneratingStatus || "生成中..."
+  () => gitStore.aiGeneratingStatus || "生成中...",
 );
 
 // Methods
@@ -90,7 +90,7 @@ const selectFile = (path: string, staged: boolean) => {
 
 const openChangesContextMenu = (
   event: MouseEvent,
-  file: { path: string; status: string; _staged?: boolean }
+  file: { path: string; status: string; _staged?: boolean },
 ) => {
   event.preventDefault();
   changesContextMenuFile.value = file;
@@ -316,7 +316,7 @@ const generateAiMessage = async (e?: MouseEvent) => {
   // Debug mode: Shift+Click to input custom repo path or diff
   if (e?.shiftKey) {
     const input = window.prompt(
-      "DEBUG: Enter Repo Absolute Path OR Paste Diff Content:\n(Tip: Input with newlines or 'diff --git' is treated as Diff content, otherwise as Path)"
+      "DEBUG: Enter Repo Absolute Path OR Paste Diff Content:\n(Tip: Input with newlines or 'diff --git' is treated as Diff content, otherwise as Path)",
     );
     if (input) {
       if (input.includes("diff --git") || input.includes("\n")) {
@@ -422,40 +422,55 @@ onMounted(() => {
             </div>
           </div>
         </div>
-        <div>
-          <div
-            v-for="file in gitStore.stagedFiles"
-            :key="file.path"
-            class="flex items-center px-3 py-1 cursor-pointer text-xs border-l-[3px] border-transparent hover:bg-base-200 group/item"
-            :class="{
-              '!bg-primary !text-primary-content !border-primary':
-                selectedFile === file.path && selectedFileStaged,
-            }"
-            @click="selectFile(file.path, true)"
-            @contextmenu.prevent="
-              openChangesContextMenu($event, { ...file, _staged: true })
-            "
-          >
-            <BaseIcon
-              :icon="getStatusIcon(file.status)"
-              class="w-3 h-3 opacity-70 mr-2 shrink-0"
-            />
-            <div class="flex-1 truncate mr-2">{{ file.path }}</div>
-
-            <div
-              class="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover/item:opacity-100 transition-opacity"
+        <DynamicScroller
+          v-if="gitStore.stagedFiles.length > 0"
+          :items="
+            gitStore.stagedFiles.map((f, i) => ({ ...f, id: f.path, index: i }))
+          "
+          :min-item-size="28"
+          class="h-[400px]"
+          key-field="id"
+        >
+          <template #default="{ item: file, index, active }">
+            <DynamicScrollerItem
+              :item="file"
+              :active="active"
+              :size-dependencies="[file.path, selectedFile, selectedFileStaged]"
+              :data-index="index"
             >
-              <div class="tooltip tooltip-left" data-tip="取消暂存">
-                <button
-                  class="btn btn-square btn-ghost btn-xs w-5 h-5 min-h-0"
-                  @click.stop="gitStore.unstageFile(file.path)"
+              <div
+                class="flex items-center px-3 py-1 cursor-pointer text-xs border-l-[3px] border-transparent hover:bg-base-200 group/item"
+                :class="{
+                  '!bg-primary !text-primary-content !border-primary':
+                    selectedFile === file.path && selectedFileStaged,
+                }"
+                @click="selectFile(file.path, true)"
+                @contextmenu.prevent="
+                  openChangesContextMenu($event, { ...file, _staged: true })
+                "
+              >
+                <BaseIcon
+                  :icon="getStatusIcon(file.status)"
+                  class="w-3 h-3 opacity-70 mr-2 shrink-0"
+                />
+                <div class="flex-1 truncate mr-2">{{ file.path }}</div>
+
+                <div
+                  class="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover/item:opacity-100 transition-opacity"
                 >
-                  <BaseIcon icon="ph--minus" class="w-3 h-3" />
-                </button>
+                  <div class="tooltip tooltip-left" data-tip="取消暂存">
+                    <button
+                      class="btn btn-square btn-ghost btn-xs w-5 h-5 min-h-0"
+                      @click.stop="gitStore.unstageFile(file.path)"
+                    >
+                      <BaseIcon icon="ph--minus" class="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        </div>
+            </DynamicScrollerItem>
+          </template>
+        </DynamicScroller>
       </div>
 
       <!-- CHANGES -->
@@ -490,51 +505,70 @@ onMounted(() => {
             </div>
           </div>
         </div>
-        <div>
-          <div
-            v-for="file in gitStore.unstagedFiles"
-            :key="file.path"
-            class="flex items-center px-3 py-1 cursor-pointer text-xs border-l-[3px] border-transparent hover:bg-base-200 group/item"
-            :class="{
-              '!bg-primary !text-primary-content !border-primary':
-                selectedFile === file.path && !selectedFileStaged,
-            }"
-            @click="selectFile(file.path, false)"
-            @contextmenu.prevent="
-              openChangesContextMenu($event, { ...file, _staged: false })
-            "
-          >
-            <BaseIcon
-              :icon="getStatusIcon(file.status)"
-              class="w-3 h-3 opacity-70 mr-2 shrink-0"
-            />
-            <div class="flex-1 truncate mr-2">{{ file.path }}</div>
-
-            <div
-              class="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover/item:opacity-100 transition-opacity"
+        <DynamicScroller
+          v-if="gitStore.unstagedFiles.length > 0"
+          :items="
+            gitStore.unstagedFiles.map((f, i) => ({
+              ...f,
+              id: f.path,
+              index: i,
+            }))
+          "
+          :min-item-size="28"
+          class="h-[400px]"
+          key-field="id"
+        >
+          <template #default="{ item: file, index, active }">
+            <DynamicScrollerItem
+              :item="file"
+              :active="active"
+              :size-dependencies="[file.path, selectedFile, selectedFileStaged]"
+              :data-index="index"
             >
-              <div class="tooltip tooltip-left" data-tip="丢弃变更">
-                <button
-                  class="btn btn-square btn-ghost btn-xs w-5 h-5 min-h-0 text-error"
-                  @click.stop="confirmDiscardFile(file.path)"
+              <div
+                class="flex items-center px-3 py-1 cursor-pointer text-xs border-l-[3px] border-transparent hover:bg-base-200 group/item"
+                :class="{
+                  '!bg-primary !text-primary-content !border-primary':
+                    selectedFile === file.path && !selectedFileStaged,
+                }"
+                @click="selectFile(file.path, false)"
+                @contextmenu.prevent="
+                  openChangesContextMenu($event, { ...file, _staged: false })
+                "
+              >
+                <BaseIcon
+                  :icon="getStatusIcon(file.status)"
+                  class="w-3 h-3 opacity-70 mr-2 shrink-0"
+                />
+                <div class="flex-1 truncate mr-2">{{ file.path }}</div>
+
+                <div
+                  class="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover/item:opacity-100 transition-opacity"
                 >
-                  <BaseIcon
-                    icon="ph--arrow-counter-clockwise"
-                    class="w-3 h-3"
-                  />
-                </button>
+                  <div class="tooltip tooltip-left" data-tip="丢弃变更">
+                    <button
+                      class="btn btn-square btn-ghost btn-xs w-5 h-5 min-h-0 text-error"
+                      @click.stop="confirmDiscardFile(file.path)"
+                    >
+                      <BaseIcon
+                        icon="ph--arrow-counter-clockwise"
+                        class="w-3 h-3"
+                      />
+                    </button>
+                  </div>
+                  <div class="tooltip tooltip-left" data-tip="暂存变更">
+                    <button
+                      class="btn btn-square btn-ghost btn-xs w-5 h-5 min-h-0"
+                      @click.stop="gitStore.stageFile(file.path)"
+                    >
+                      <BaseIcon icon="ph--plus" class="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div class="tooltip tooltip-left" data-tip="暂存变更">
-                <button
-                  class="btn btn-square btn-ghost btn-xs w-5 h-5 min-h-0"
-                  @click.stop="gitStore.stageFile(file.path)"
-                >
-                  <BaseIcon icon="ph--plus" class="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+            </DynamicScrollerItem>
+          </template>
+        </DynamicScroller>
       </div>
     </div>
 

@@ -23,7 +23,9 @@ import SyncStatusBadge from "@/components/widget/SyncStatusBadge.vue";
 import LanguageBar from "@/components/widget/LanguageBar.vue";
 import ConfirmModal from "@/components/feedback/ConfirmModal.vue";
 import EmptyState from "@/components/feedback/EmptyState.vue";
-import AvatarGroup, { type AvatarItem } from "@/components/widget/AvatarGroup.vue";
+import AvatarGroup, {
+  type AvatarItem,
+} from "@/components/widget/AvatarGroup.vue";
 import BaseIcon from "@/components/ui/BaseIcon.vue";
 import { formatNumber, relativeTime } from "@/utils/format";
 import { initTokenTracking, clearTokenUsage } from "@/utils/token-tracker";
@@ -64,7 +66,7 @@ const contributorAvatars = computed<AvatarItem[]>(() =>
     avatarUrl: c.avatar_url,
     name: c.login,
     url: c.html_url,
-  }))
+  })),
 );
 
 // 工作区创建表单
@@ -89,7 +91,7 @@ async function loadRemoteBranches() {
     remoteBranches.value = await getRemoteBranches(
       localStatus.value.path,
       "origin",
-      true // fetch first
+      true, // fetch first
     );
   } catch (error) {
     console.error("加载远端分支失败:", error);
@@ -142,9 +144,30 @@ async function handleCreateWorktree() {
   // 系统分支保护：禁止以 _ 开头的分支创建 worktree
   if (branchName.startsWith("_")) {
     toastStore.error(
-      `分支名 "${branchName}" 以 _ 开头，为系统保留分支，不能创建工作区`
+      `分支名 "${branchName}" 以 _ 开头，为系统保留分支，不能创建工作区`,
     );
     return;
+  }
+
+  // One-Shot Branch 保护：禁止重用已经合并过的分支名
+  const upstreamOwner = projectStore.upstreamOwner;
+  const upstreamRepo = projectStore.upstreamRepoName;
+  if (upstreamOwner && upstreamRepo) {
+    const storageKey = `archived_branches_${upstreamOwner}_${upstreamRepo}`;
+    try {
+      const archivedDataStr = localStorage.getItem(storageKey);
+      if (archivedDataStr) {
+        const archivedData = JSON.parse(archivedDataStr);
+        if (archivedData[branchName]) {
+          toastStore.error(
+            `分支名 "${branchName}" 已经关联已合并的 PR，根据单次快照分支规范，请更换全新的分支名`,
+          );
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to check archived branches", e);
+    }
   }
 
   try {
@@ -159,7 +182,7 @@ async function handleCreateWorktree() {
       worktreePath,
       branchName,
       true, // 创建新分支
-      fromRemote // 从远端分支创建（如果有）
+      fromRemote, // 从远端分支创建（如果有）
     );
 
     // 初始化该 worktree 的 Token 追踪
@@ -214,7 +237,7 @@ async function confirmDeleteWorktree(force = false) {
 
   // 从worktrees列表中获取要删除的分支名
   const worktreeToDelete = localStatus.value.worktrees?.find(
-    (wt) => wt.path === pathToDelete
+    (wt) => wt.path === pathToDelete,
   );
   const branchToDelete = worktreeToDelete?.branch;
 
@@ -232,7 +255,7 @@ async function confirmDeleteWorktree(force = false) {
       force, // 是否强制删除
       shouldDeleteRemote, // delete_remote_branch
       "origin", // remote
-      true // use_stored_credential
+      true, // use_stored_credential
     );
 
     // 删除本地分支（如果有分支名）
@@ -248,7 +271,7 @@ async function confirmDeleteWorktree(force = false) {
     clearTokenUsage(pathToDelete);
 
     toastStore.success(
-      shouldDeleteRemote ? "工作区已删除，远端分支也已删除" : "工作区已删除"
+      shouldDeleteRemote ? "工作区已删除，远端分支也已删除" : "工作区已删除",
     );
     await projectStore.checkLocalRepo();
     resetDeleteState();
@@ -326,7 +349,7 @@ async function handleSyncFork() {
 async function handleForceSyncFork() {
   if (
     !confirm(
-      "⚠️ 强制同步将丢弃 Fork 仓库中的所有变更，使其与上游完全一致。\n\n此操作不可撤销，确定继续吗？"
+      "⚠️ 强制同步将丢弃 Fork 仓库中的所有变更，使其与上游完全一致。\n\n此操作不可撤销，确定继续吗？",
     )
   ) {
     return;
@@ -372,7 +395,7 @@ watch(
       projectStore.loadingState = "idle";
       cloningTaskId.value = null;
     }
-  }
+  },
 );
 
 async function handleClone() {
@@ -427,7 +450,7 @@ watch(
       projectStore.loadingState = "idle";
       fetchingTaskId.value = null;
     }
-  }
+  },
 );
 
 async function handleFetch() {
@@ -514,7 +537,7 @@ watch(
       pullingTaskId.value = null;
       pullingPhase.value = null;
     }
-  }
+  },
 );
 
 async function handlePull() {
@@ -569,11 +592,11 @@ async function handlePushWorktree(wtPath: string) {
       if (!creds) {
         toastStore.error("未找到 GitHub 凭据，正在尝试重新同步...");
         const token = await import("@/utils/github-auth").then((m) =>
-          m.loadAccessToken()
+          m.loadAccessToken(),
         );
         if (token) {
           await import("@/utils/github-auth").then((m) =>
-            m.syncCredentialToBackend(token)
+            m.syncCredentialToBackend(token),
           );
           toastStore.success("凭据已重新同步，请重试");
         } else {
@@ -607,7 +630,7 @@ async function handlePushWorktree(wtPath: string) {
           }
           unwatch();
         }
-      }
+      },
     );
 
     toastStore.success("推送任务已启动");
@@ -1284,7 +1307,7 @@ onMounted(async () => {
                 <option value="" disabled>请选择远端分支</option>
                 <option
                   v-for="branch in remoteBranches.filter(
-                    (b) => !b.includes('/main') && !b.includes('/master')
+                    (b) => !b.includes('/main') && !b.includes('/master'),
                   )"
                   :key="branch"
                   :value="branch"
@@ -1328,7 +1351,7 @@ onMounted(async () => {
           >
             <div
               v-for="wt in localStatus.worktrees.filter(
-                (w) => !w.isMainWorktree
+                (w) => !w.isMainWorktree,
               )"
               :key="wt.path"
               class="group relative flex flex-col gap-1.5 px-3 py-2.5 rounded-xl border border-base-content/10 bg-base-200/30 hover:border-primary/50 transition-all"
@@ -1347,7 +1370,7 @@ onMounted(async () => {
                   "deletingWorktreePath:",
                   deletingWorktreePath,
                   "match:",
-                  deletingWorktreePath === wt.path
+                  deletingWorktreePath === wt.path,
                 )
               }}
               <!-- 删除中遮罩 -->

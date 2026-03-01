@@ -7,9 +7,11 @@ import { ref, computed, watch } from "vue";
 import { useGitStore } from "@/stores/git";
 import { useProjectStore } from "@/stores/project";
 import { useToastStore } from "@/stores/toast";
+import { useWorkspaceStore } from "@/stores/workspace";
 import BaseIcon from "@/components/ui/BaseIcon.vue";
 import BaseCard from "@/components/ui/BaseCard.vue";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer.vue";
+import ReviewCommentRenderer from "@/components/git/ReviewCommentRenderer.vue";
 import MdEditor from "@/components/common/MdEditor.vue";
 import DropdownMenu from "@/components/menu/DropdownMenu.vue";
 import MenuItem from "@/components/menu/MenuItem.vue";
@@ -499,6 +501,39 @@ const formatTimeAgo = (dateStr: string) => {
 };
 
 const asAny = (val: any) => val;
+
+const handleApplySuggestion = async (suggestionCode: string, comment: any) => {
+  const filePath = comment.path;
+  const endLine = comment.line ?? comment.original_line;
+  const startLine =
+    comment.start_line ?? comment.original_start_line ?? endLine;
+
+  if (!filePath || !endLine) {
+    toast.error("无法应用代码建议：缺少文件路径或行号信息");
+    return;
+  }
+
+  try {
+    const wsStore = useWorkspaceStore();
+    const root = wsStore.activeRoot;
+    if (!root) throw new Error("木有打开的工作区");
+
+    const tauriPath = await import("@tauri-apps/api/path");
+    const tauriFs = await import("@tauri-apps/plugin-fs");
+
+    const absolutePath = await tauriPath.join(root, filePath);
+    const content = await tauriFs.readTextFile(absolutePath);
+
+    const lines = content.split("\n");
+    const suggestionLines = suggestionCode.replace(/\r?\n$/, "").split(/\r?\n/);
+    lines.splice(startLine - 1, endLine - startLine + 1, ...suggestionLines);
+
+    await tauriFs.writeTextFile(absolutePath, lines.join("\n"));
+    toast.success("应用代码建议成功！请在更改面板中查看和暂存");
+  } catch (error: any) {
+    toast.error("应用代码建议失败：" + error.message);
+  }
+};
 
 // Replying State
 const replyingCommentId = ref<number | null>(null);
@@ -1137,10 +1172,13 @@ const handleMenuAction = async (
                     </div>
                   </div>
                   <template v-else>
-                    <MarkdownRenderer
+                    <ReviewCommentRenderer
                       v-if="group.event.body"
                       :content="group.event.body"
                       class="text-sm"
+                      @apply-suggestion="
+                        handleApplySuggestion($event, group.event)
+                      "
                     />
                     <div v-else class="text-sm text-base-content/50 italic">
                       （无内容）
@@ -1250,10 +1288,11 @@ const handleMenuAction = async (
                           </button>
                         </div>
                       </div>
-                      <MarkdownRenderer
+                      <ReviewCommentRenderer
                         v-else
                         :content="reply.body || ''"
                         class="text-sm"
+                        @apply-suggestion="handleApplySuggestion($event, reply)"
                       />
                     </div>
                   </div>

@@ -629,6 +629,25 @@ export const useGitStore = defineStore("git", {
           return;
         }
 
+        // 应对同名分支重建坑：通过 localStorage 记录关联 PR，双重验证，锁定 "One-Shot Branch"
+        const storageKey = `archived_branches_${upstreamOwner}_${upstreamRepo}`;
+        try {
+          const archivedDataStr = localStorage.getItem(storageKey);
+          if (archivedDataStr) {
+            const archivedData = JSON.parse(archivedDataStr);
+            if (archivedData[branch]) {
+              this.prMode = "archived";
+              this.linkedPr = archivedData[branch];
+              return;
+            }
+          }
+        } catch (e) {
+          console.warn(
+            "Failed to parse archived branches from localStorage",
+            e,
+          );
+        }
+
         // 方法1: 检查 trackingBranch 是否存在
         const hasTrackingBranch = !!this.status?.trackingBranch;
 
@@ -667,9 +686,26 @@ export const useGitStore = defineStore("git", {
         );
 
         if (result.merged) {
-          // Case 1: 存在已合并的 PR -> 归档模式
+          // Case 1: 存在已合并的 PR -> 归档模式 (One-Shot 机制生效)
           this.prMode = "archived";
           this.linkedPr = result.merged;
+
+          // 写入缓存，永久锁定该同名分支
+          try {
+            const archivedDataStr = localStorage.getItem(storageKey);
+            const archivedData: Record<string, any> = archivedDataStr
+              ? JSON.parse(archivedDataStr)
+              : {};
+            if (!archivedData[branch]) {
+              archivedData[branch] = result.merged;
+              localStorage.setItem(storageKey, JSON.stringify(archivedData));
+            }
+          } catch (e) {
+            console.warn(
+              "Failed to write archived branches to localStorage",
+              e,
+            );
+          }
         } else if (result.open) {
           // Case 2: 存在 Open PR -> 详情模式
           this.prMode = "detail";
