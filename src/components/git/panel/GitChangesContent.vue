@@ -32,10 +32,11 @@ const handleUnstaged = () => emit("unstaged");
 <template>
   <div class="flex-1 relative overflow-hidden min-h-0">
     <DiffViewer
+      v-if="selectedFile"
       :original="originalContent"
       :modified="modifiedContent"
       :unified-diff="diffContent"
-      :path="selectedFile || undefined"
+      :path="selectedFile"
       :is-staged="selectedFileStaged"
       :show-staging="true"
       @discarded="handleDiscarded"
