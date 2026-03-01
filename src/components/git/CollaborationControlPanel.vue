@@ -189,7 +189,7 @@ const selectedCommitFile = computed(() => {
         <BaseIcon icon="ph--warning-circle" class="w-4 h-4" />
         <span>{{ gitStore.error }}</span>
         <button class="btn btn-xs btn-ghost" @click="gitStore.error = null">
-          Dismiss
+          关闭
         </button>
       </div>
 

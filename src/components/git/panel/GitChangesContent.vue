@@ -47,7 +47,7 @@ const handleUnstaged = () => emit("unstaged");
       v-if="!selectedFile"
       class="absolute inset-0 flex items-center justify-center text-gray-400 text-sm"
     >
-      No file selected
+      未选择文件
     </div>
   </div>
 </template>
