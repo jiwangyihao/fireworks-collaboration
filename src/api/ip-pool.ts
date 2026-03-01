@@ -1,5 +1,5 @@
-import { invoke } from "./tauri";
-import type { IpPoolFileConfig, IpPoolRuntimeConfig } from "./config";
+import { invoke } from "@/api/tauri";
+import type { IpPoolFileConfig, IpPoolRuntimeConfig } from "@/api/config";
 
 export type IpSource = "builtin" | "dns" | "history" | "userStatic" | "fallback";
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useGitStore } from "../../stores/git";
-import BaseIcon from "../BaseIcon.vue";
+import { useGitStore } from "@/stores/git";
+import BaseIcon from "@/components/BaseIcon.vue";
 
 const gitStore = useGitStore();
 

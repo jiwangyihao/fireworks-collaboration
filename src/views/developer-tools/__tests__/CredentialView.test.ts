@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import CredentialView from "../CredentialView.vue";
-import { useCredentialStore } from "../../../stores/credential";
+import CredentialView from "@/views/developer-tools/CredentialView.vue";
+import { useCredentialStore } from "@/stores/credential";
 
 // Mock Tauri API
 vi.mock("@tauri-apps/api/core", () => ({

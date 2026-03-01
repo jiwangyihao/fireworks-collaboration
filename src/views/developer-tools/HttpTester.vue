@@ -157,11 +157,11 @@ import {
   httpFakeRequest,
   type HttpRequestInput,
   type HttpResponseOutput,
-} from "../../api/http";
-import { getConfig, setConfig, type AppConfig } from "../../api/config";
-import { useLogsStore } from "../../stores/logs";
-import ProxyConfig from "../../components/developer-tools/ProxyConfig.vue";
-import ProxyStatusPanel from "../../components/developer-tools/ProxyStatusPanel.vue";
+} from "@/api/http";
+import { getConfig, setConfig, type AppConfig } from "@/api/config";
+import { useLogsStore } from "@/stores/logs";
+import ProxyConfig from "@/views/developer-tools/components/ProxyConfig.vue";
+import ProxyStatusPanel from "@/views/developer-tools/components/ProxyStatusPanel.vue";
 
 type HistoryItem = {
   key: string;

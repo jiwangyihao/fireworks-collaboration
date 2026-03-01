@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { createCallbackServer } from "../oauth-server";
+import { createCallbackServer } from "@/utils/oauth-server";
 
 describe("utils/oauth-server", () => {
   beforeEach(() => {

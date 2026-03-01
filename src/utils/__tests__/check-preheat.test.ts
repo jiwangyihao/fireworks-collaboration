@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock, type MockInstance } from "vitest";
-import { waitForIpPoolWarmup, extractProgress } from "../check-preheat";
-import type { IpPoolSnapshot } from "../../api/ip-pool";
-import type { IpPoolRuntimeConfig, IpPoolFileConfig } from "../../api/config";
-import { getIpPoolSnapshot } from "../../api/ip-pool";
+import { waitForIpPoolWarmup, extractProgress } from "@/utils/check-preheat";
+import type { IpPoolSnapshot } from "@/api/ip-pool";
+import type { IpPoolRuntimeConfig, IpPoolFileConfig } from "@/api/config";
+import { getIpPoolSnapshot } from "@/api/ip-pool";
 
 vi.mock("../../api/ip-pool", () => ({
   getIpPoolSnapshot: vi.fn(),

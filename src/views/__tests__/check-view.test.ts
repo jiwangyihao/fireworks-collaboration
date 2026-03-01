@@ -42,7 +42,7 @@ vi.mock("../../api/ip-pool", () => ({
   }),
 }));
 
-import CheckView from "../CheckView.vue";
+import CheckView from "@/views/CheckView.vue";
 
 function makeRouter() {
   const router = createRouter({

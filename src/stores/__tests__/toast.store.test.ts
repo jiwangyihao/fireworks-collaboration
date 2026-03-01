@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useToastStore } from "../toast";
+import { useToastStore } from "@/stores/toast";
 
 describe("useToastStore", () => {
   beforeEach(() => {

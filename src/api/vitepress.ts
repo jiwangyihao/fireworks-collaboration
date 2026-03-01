@@ -4,7 +4,7 @@
  * 提供 VitePress 项目相关的前端 API 调用
  */
 
-import { invoke } from "./tauri";
+import { invoke } from "@/api/tauri";
 
 // ============================================================================
 // 类型定义

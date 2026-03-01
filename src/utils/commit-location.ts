@@ -2,7 +2,7 @@
  * commit-location.ts
  * 智能检测提交在 GitHub 上的位置（上游/fork/未推送）
  */
-import { checkCommitExists } from "./github-api";
+import { checkCommitExists } from "@/utils/github-api";
 
 // 缓存: commit hash -> "upstream" | "fork"
 const commitLocationCache = new Map<string, "upstream" | "fork">();

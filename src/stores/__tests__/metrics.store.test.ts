@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useMetricsStore, type MetricsQuery } from "../metrics";
-import type { MetricsSnapshot } from "../../api/metrics";
-import { fetchMetricsSnapshot } from "../../api/metrics";
+import { useMetricsStore, type MetricsQuery } from "@/stores/metrics";
+import type { MetricsSnapshot } from "@/api/metrics";
+import { fetchMetricsSnapshot } from "@/api/metrics";
 
 vi.mock("../../api/metrics", () => ({
   fetchMetricsSnapshot: vi.fn(),

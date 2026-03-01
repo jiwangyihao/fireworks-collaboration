@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import BaseIcon from "../BaseIcon.vue";
+import BaseIcon from "@/components/BaseIcon.vue";
 
 describe("BaseIcon", () => {
   describe("rendering", () => {

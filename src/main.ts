@@ -1,10 +1,10 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
-import App from "./App.vue";
-import router from "./router";
-import { useConfigStore } from "./stores/config";
-import { initTaskEvents } from "./api/tasks";
-import "./style.css";
+import App from "@/App.vue";
+import router from "@/router";
+import { useConfigStore } from "@/stores/config";
+import { initTaskEvents } from "@/api/tasks";
+import "@/style.css";
 
 // 配置 veaury 兼容 React 19 (E2.1)
 // react-dom 19 不再支持动态判断 render/createRoot，需要手动配置

@@ -1,7 +1,7 @@
 import { setActivePinia, createPinia } from "pinia";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { useDocumentStore } from "../document";
-import * as api from "../../api/vitepress";
+import { useDocumentStore } from "@/stores/document";
+import * as api from "@/api/vitepress";
 
 // Mock the API module with correct export names
 vi.mock("../../api/vitepress", () => ({

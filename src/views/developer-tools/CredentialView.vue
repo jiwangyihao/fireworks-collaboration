@@ -247,11 +247,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { useCredentialStore } from "../../stores/credential";
-import CredentialForm from "../../components/developer-tools/CredentialForm.vue";
-import CredentialList from "../../components/developer-tools/CredentialList.vue";
-import MasterPasswordDialog from "../../components/developer-tools/MasterPasswordDialog.vue";
-import ConfirmDialog from "../../components/developer-tools/ConfirmDialog.vue";
+import { useCredentialStore } from "@/stores/credential";
+import CredentialForm from "@/views/developer-tools/components/CredentialForm.vue";
+import CredentialList from "@/views/developer-tools/components/CredentialList.vue";
+import MasterPasswordDialog from "@/views/developer-tools/components/MasterPasswordDialog.vue";
+import ConfirmDialog from "@/views/developer-tools/components/ConfirmDialog.vue";
 
 const credentialStore = useCredentialStore();
 

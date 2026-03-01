@@ -8,7 +8,7 @@ import { ref } from "vue";
 import { applyPureReactInVue } from "veaury";
 // Import React component
 // Put React components in 'react_app' directory to let veaury identify them as React JSX
-import { BlockNoteEditor } from "./react_app/BlockNoteEditor";
+import { BlockNoteEditor } from "@/components/editor/react_app/BlockNoteEditor";
 import type { Block } from "@blocknote/core";
 
 // 将 React 组件包装为 Vue 组件

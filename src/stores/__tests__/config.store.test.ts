@@ -6,8 +6,8 @@ vi.mock("../../api/config", () => ({
   setConfig: vi.fn(),
 }));
 
-import { useConfigStore } from "../config";
-import { getConfig, setConfig } from "../../api/config";
+import { useConfigStore } from "@/stores/config";
+import { getConfig, setConfig } from "@/api/config";
 
 const fakeCfg = {
   http: {

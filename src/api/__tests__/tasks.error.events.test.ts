@@ -9,9 +9,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: (...args: any[]) => listenMock(...args),
 }));
 
-import { initTaskEvents, disposeTaskEvents } from "../tasks";
-import { useTasksStore } from "../../stores/tasks";
-import { useLogsStore } from "../../stores/logs";
+import { initTaskEvents, disposeTaskEvents } from "@/api/tasks";
+import { useTasksStore } from "@/stores/tasks";
+import { useLogsStore } from "@/stores/logs";
 
 interface ListenCall { evt: string; cb: (payload: any) => void }
 

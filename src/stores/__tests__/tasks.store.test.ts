@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
-import { useTasksStore, type TaskItem } from "../tasks";
+import { useTasksStore, type TaskItem } from "@/stores/tasks";
 
 describe("stores/tasks", () => {
   beforeEach(() => {

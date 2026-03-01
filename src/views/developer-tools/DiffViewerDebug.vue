@@ -14,7 +14,7 @@
  */
 import { ref, computed, watchEffect } from "vue";
 import { useRoute } from "vue-router";
-import DiffViewer from "../../components/git/DiffViewer.vue";
+import DiffViewer from "@/components/git/DiffViewer.vue";
 
 const route = useRoute();
 
@@ -39,7 +39,7 @@ export { count, increment, reset };`;
 
 const scenario1Modified = `import { ref, computed, watch } from "vue";
 import { useRouter } from "vue-router";
-import { useStore } from "../stores/main";
+import { useStore } from "@/views/stores/main";
 
 const router = useRouter();
 const store = useStore();

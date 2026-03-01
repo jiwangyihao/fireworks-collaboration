@@ -21,8 +21,8 @@ import {
   remainingAuthAttempts,
   formatTimestamp,
   isExpiringSoon,
-} from "../credential";
-import type { CredentialInfo } from "../credential";
+} from "@/api/credential";
+import type { CredentialInfo } from "@/api/credential";
 
 const mockInvoke = vi.mocked(invoke);
 

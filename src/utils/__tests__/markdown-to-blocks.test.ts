@@ -9,7 +9,7 @@ import {
   markdownToBlocks,
   parseMarkdownDocument,
   extractMarkdownFrontmatter,
-} from "../markdown-to-blocks";
+} from "@/utils/markdown-to-blocks";
 
 describe("markdownToBlocks", () => {
   describe("基础转换", () => {

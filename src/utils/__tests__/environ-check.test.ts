@@ -15,7 +15,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: invokeMock,
 }));
 
-import { checkGit, checkNode, checkPnpm } from "../environ-check";
+import { checkGit, checkNode, checkPnpm } from "@/utils/environ-check";
 
 function collect<T>(gen: AsyncGenerator<T>): Promise<T[]> {
   return new Promise(async (resolve, reject) => {

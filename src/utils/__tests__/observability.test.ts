@@ -17,8 +17,8 @@ import {
   sumCounters,
   toNormalizedCounterPoints,
   toNormalizedHistogramPoints,
-} from "../observability";
-import type { MetricsSnapshot, MetricsSnapshotSeries } from "../../api/metrics";
+} from "@/utils/observability";
+import type { MetricsSnapshot, MetricsSnapshotSeries } from "@/api/metrics";
 
 const snapshot: MetricsSnapshot = {
   generatedAtMs: Date.now(),

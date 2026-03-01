@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
-import { startGitFetch } from '../tasks';
+import { startGitFetch } from '@/api/tasks';
 
 describe('startGitFetch backward compatibility', () => {
   beforeEach(()=>{ (invoke as any).mockReset(); });

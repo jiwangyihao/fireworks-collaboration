@@ -1,17 +1,17 @@
 import OpenAI from "openai";
-import { recordTokenUsage } from "./token-tracker";
+import { recordTokenUsage } from "@/utils/token-tracker";
 import {
   countTokensSmart,
   estimateTokens,
   getTokenizer,
   isTokenizerLoaded,
-} from "./tokenizer";
-import { smartProcessDiff } from "./smart-diff";
+} from "@/utils/tokenizer";
+import { smartProcessDiff } from "@/utils/smart-diff";
 import type {
   StructuredDiff,
   FileDiff,
   StructuredCommitMessage,
-} from "./git-types";
+} from "@/utils/git-types";
 
 // Re-export types
 export type {

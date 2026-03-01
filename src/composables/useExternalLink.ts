@@ -5,7 +5,7 @@
  * 未来可以在此扩展为内置浏览器
  */
 import { open } from "@tauri-apps/plugin-shell";
-import { useToastStore } from "../stores/toast";
+import { useToastStore } from "@/stores/toast";
 
 export function useExternalLink() {
   const toast = useToastStore();

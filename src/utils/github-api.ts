@@ -1,5 +1,5 @@
-import { fetch as tauriFetch } from "../api/tauri-fetch";
-import { loadAccessToken } from "./github-auth";
+import { fetch as tauriFetch } from "@/api/tauri-fetch";
+import { loadAccessToken } from "@/utils/github-auth";
 
 // GitHub API 基础配置
 const GITHUB_API_BASE = "https://api.github.com";

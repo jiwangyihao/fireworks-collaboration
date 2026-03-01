@@ -3,15 +3,15 @@
  * E3.6: 附件上传到 _attachments 分支
  */
 import { ref } from "vue";
-import { useProjectStore } from "../stores/project";
-import { useToastStore } from "../stores/toast";
+import { useProjectStore } from "@/stores/project";
+import { useToastStore } from "@/stores/toast";
 import {
   checkBranchExists,
   checkFileExists,
   createEmptyBranch,
   uploadFileToRepo,
   SYSTEM_BRANCH_NAME,
-} from "../utils/github-api";
+} from "@/utils/github-api";
 
 export function useAttachmentUpload() {
   const projectStore = useProjectStore();

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import * as vitepressApi from "../vitepress";
-import { invoke } from "../tauri";
+import * as vitepressApi from "@/api/vitepress";
+import { invoke } from "@/api/tauri";
 
 // Mock the invoke function
 vi.mock("../tauri", () => ({

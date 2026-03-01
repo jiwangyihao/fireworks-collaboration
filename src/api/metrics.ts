@@ -1,5 +1,5 @@
-import { fetch as tauriFetch } from "./tauri-fetch";
-import { invoke } from "./tauri";
+import { fetch as tauriFetch } from "@/api/tauri-fetch";
+import { invoke } from "@/api/tauri";
 
 export type MetricsRange = "1m" | "5m" | "1h" | "24h";
 

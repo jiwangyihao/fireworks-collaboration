@@ -19,7 +19,7 @@ vi.mock("../../api/credential", () => ({
   },
 }));
 
-import { useCredentialStore } from "../credential";
+import { useCredentialStore } from "@/stores/credential";
 import {
   listCredentials,
   addCredential,
@@ -29,8 +29,8 @@ import {
   setMasterPassword,
   unlockStore,
   exportAuditLog,
-} from "../../api/credential";
-import type { CredentialInfo, CredentialConfig } from "../../api/credential";
+} from "@/api/credential";
+import type { CredentialInfo, CredentialConfig } from "@/api/credential";
 
 const mockCredential: CredentialInfo = {
   host: "github.com",

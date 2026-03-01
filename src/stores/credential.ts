@@ -8,7 +8,7 @@ import type {
   AddCredentialRequest,
   UpdateCredentialRequest,
   CredentialConfig,
-} from "../api/credential";
+} from "@/api/credential";
 import {
   listCredentials,
   addCredential,
@@ -20,7 +20,7 @@ import {
   exportAuditLog,
   cleanupExpiredCredentials,
   isExpiringSoon,
-} from "../api/credential";
+} from "@/api/credential";
 
 export const useCredentialStore = defineStore("credential", {
   state: () => ({

@@ -1,6 +1,6 @@
 import { bench, describe } from "vitest";
-import { markdownToBlocks } from "../markdown-to-blocks";
-import { blocksToMarkdown } from "../blocks-to-markdown";
+import { markdownToBlocks } from "@/utils/markdown-to-blocks";
+import { blocksToMarkdown } from "@/utils/blocks-to-markdown";
 
 describe("转换器性能", () => {
   const smallDoc = "# 标题\n\n段落\n\n- 列表";

@@ -2,7 +2,7 @@
  * Menu Components - React port of Vue menu component hierarchy
  *
  * Usage:
- *   import { DropdownMenu, MenuItem, ContextMenu } from "./menu";
+ *   import { DropdownMenu, MenuItem, ContextMenu } from "@/components/editor/react_app/menu/menu";
  */
 
 export {

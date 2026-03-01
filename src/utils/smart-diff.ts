@@ -7,8 +7,8 @@
  * 3. 递归总结机制
  */
 
-import type { StructuredDiff, FileDiff } from "./git-types";
-import { countTokensSmart, estimateTokens } from "./tokenizer";
+import type { StructuredDiff, FileDiff } from "@/utils/git-types";
+import { countTokensSmart, estimateTokens } from "@/utils/tokenizer";
 
 // ============================================================================
 // Types

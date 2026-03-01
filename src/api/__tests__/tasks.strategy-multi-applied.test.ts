@@ -3,8 +3,8 @@ import { setActivePinia, createPinia } from 'pinia';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 const listenMock = vi.fn();
 vi.mock('@tauri-apps/api/event', () => ({ listen: (...a:any[]) => listenMock(...a) }));
-import { initTaskEvents, disposeTaskEvents } from '../tasks';
-import { useTasksStore } from '../../stores/tasks';
+import { initTaskEvents, disposeTaskEvents } from '@/api/tasks';
+import { useTasksStore } from '@/stores/tasks';
 
 interface L { evt:string; cb:(p:any)=>void }
 

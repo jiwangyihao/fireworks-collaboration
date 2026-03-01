@@ -11,8 +11,8 @@ import type {
   BranchInfo,
   ProjectLoadingState,
   ForkSyncStatus,
-} from "../types/project";
-import { PROJECT_CONFIG } from "../types/project";
+} from "@/types/project";
+import { PROJECT_CONFIG } from "@/types/project";
 import {
   getRepository,
   checkIfForked,
@@ -27,8 +27,8 @@ import {
   getLatestRelease,
   createPullRequest,
   listCommits,
-} from "../utils/github-api";
-import { loadAccessToken, getUserInfo } from "../utils/github-auth";
+} from "@/utils/github-api";
+import { loadAccessToken, getUserInfo } from "@/utils/github-auth";
 
 export const useProjectStore = defineStore("project", {
   state: (): ProjectState => ({
@@ -308,7 +308,7 @@ export const useProjectStore = defineStore("project", {
         return null;
       }
 
-      const { startGitFetch } = await import("../api/tasks");
+      const { startGitFetch } = await import("@/api/tasks");
       const cloneUrl =
         this.forkRepo.clone_url || this.forkRepo.html_url + ".git";
       return startGitFetch(cloneUrl, this.localStatus.path);
@@ -446,7 +446,7 @@ export const useProjectStore = defineStore("project", {
           ]);
 
           // 转换worktree列表格式
-          const worktrees: import("../types/project").WorktreeInfo[] =
+          const worktrees: import("@/types/project").WorktreeInfo[] =
             wtList.map((wt) => ({
               path: wt.path,
               branch: wt.branch || "(detached)",

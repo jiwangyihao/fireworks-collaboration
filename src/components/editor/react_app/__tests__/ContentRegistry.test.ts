@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { ContentRegistry } from "../ContentRegistry";
+import { ContentRegistry } from "@/components/editor/react_app/ContentRegistry";
 
 describe("ContentRegistry", () => {
   let registry: ContentRegistry;

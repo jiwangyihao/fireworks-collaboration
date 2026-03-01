@@ -28,7 +28,7 @@ import {
   workspaceBatchFetch,
   workspaceBatchPush,
   type WorkspaceStatusQuery,
-} from "../workspace";
+} from "@/api/workspace";
 
 describe("api/workspace", () => {
   beforeEach(() => {

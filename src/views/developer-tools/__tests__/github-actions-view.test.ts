@@ -14,9 +14,9 @@ vi.mock("../../../utils/github-api", () => ({
   syncFork: vi.fn(),
 }));
 
-import { getUserInfo } from "../../../utils/github-auth";
-import { checkIfForked, listSSHKeys } from "../../../utils/github-api";
-import GitHubActionsView from "../GitHubActionsView.vue";
+import { getUserInfo } from "@/utils/github-auth";
+import { checkIfForked, listSSHKeys } from "@/utils/github-api";
+import GitHubActionsView from "@/views/developer-tools/GitHubActionsView.vue";
 
 describe("views/GitHubActionsView", () => {
   beforeEach(() => {

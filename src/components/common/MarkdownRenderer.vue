@@ -4,7 +4,7 @@
  * 渲染 Markdown 内容为 HTML
  */
 import { ref, watch, onMounted } from "vue";
-import { renderMarkdown } from "../../utils/markdown";
+import { renderMarkdown } from "@/utils/markdown";
 
 const props = defineProps<{
   content: string;

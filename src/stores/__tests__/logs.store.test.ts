@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useLogsStore } from "../logs";
+import { useLogsStore } from "@/stores/logs";
 
 describe("useLogsStore", () => {
   beforeEach(() => {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import ProjectView from "../ProjectView.vue";
-import { useProjectStore } from "../../stores/project";
+import ProjectView from "@/views/ProjectView.vue";
+import { useProjectStore } from "@/stores/project";
 
 // Note: ProjectView has many Tauri dependencies, so we focus on basic structure tests
 

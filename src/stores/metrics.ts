@@ -4,7 +4,7 @@ import {
   type MetricsRange,
   type MetricsSnapshot,
   type MetricsSnapshotRequest,
-} from "../api/metrics";
+} from "@/api/metrics";
 
 export interface MetricsQuery {
   names: string[];

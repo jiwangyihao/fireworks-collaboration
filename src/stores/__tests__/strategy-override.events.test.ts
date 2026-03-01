@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
-import { useTasksStore } from '../../stores/tasks';
+import { useTasksStore } from '@/stores/tasks';
 
 // We directly call setLastError to simulate backend emitted task://error events.
 // This avoids needing tauri runtime in unit tests.

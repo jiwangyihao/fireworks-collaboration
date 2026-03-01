@@ -5,9 +5,9 @@ import {
   generatePrDescription,
   aiService,
   type StructuredCommitMessage,
-} from "../utils/ai";
+} from "@/utils/ai";
 
-import { useWorkspaceStore } from "./workspace";
+import { useWorkspaceStore } from "@/stores/workspace";
 import {
   listCollaborators,
   listLabels,
@@ -36,8 +36,8 @@ import {
   deleteReviewComment,
   createReviewComment,
   createReviewCommentReply,
-} from "../utils/github-api";
-import { useProjectStore } from "./project";
+} from "@/utils/github-api";
+import { useProjectStore } from "@/stores/project";
 
 export interface BranchInfo {
   name: string;

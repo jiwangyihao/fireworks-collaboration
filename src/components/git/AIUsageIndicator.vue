@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
-import { useWorkspaceStore } from "../../stores/workspace";
-import { useToastStore } from "../../stores/toast";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { useToastStore } from "@/stores/toast";
 import {
   getTokenUsage,
   loadTokenUsage,
   formatTokenCount,
   onTokenUpdate,
   type WorktreeTokenUsage,
-} from "../../utils/token-tracker";
-import BaseIcon from "../BaseIcon.vue";
+} from "@/utils/token-tracker";
+import BaseIcon from "@/components/BaseIcon.vue";
 
 const wsStore = useWorkspaceStore();
 const toast = useToastStore();

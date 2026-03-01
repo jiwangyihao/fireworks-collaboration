@@ -26,7 +26,7 @@ vi.mock("../../api/config", () => ({
   importTeamConfigTemplate: vi.fn(),
 }));
 
-import { useWorkspaceStore } from "../workspace";
+import { useWorkspaceStore } from "@/stores/workspace";
 import {
   loadWorkspace,
   saveWorkspace,
@@ -42,9 +42,9 @@ import {
   workspaceBatchClone,
   workspaceBatchFetch,
   workspaceBatchPush,
-} from "../../api/workspace";
-import { exportTeamConfigTemplate, importTeamConfigTemplate } from "../../api/config";
-import type { WorkspaceInfo, RepositoryInfo, WorkspaceStatusResponse } from "../../api/workspace";
+} from "@/api/workspace";
+import { exportTeamConfigTemplate, importTeamConfigTemplate } from "@/api/config";
+import type { WorkspaceInfo, RepositoryInfo, WorkspaceStatusResponse } from "@/api/workspace";
 
 const sampleRepo: RepositoryInfo = {
   id: "frontend",

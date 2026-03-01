@@ -6,8 +6,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const listenMock = vi.fn();
 vi.mock("@tauri-apps/api/event", () => ({ listen: (...args: any[]) => listenMock(...args) }));
 
-import { initTaskEvents } from "../tasks";
-import { useTasksStore } from "../../stores/tasks";
+import { initTaskEvents } from "@/api/tasks";
+import { useTasksStore } from "@/stores/tasks";
 
 interface ListenCall { evt: string; cb: (payload: any) => void }
 

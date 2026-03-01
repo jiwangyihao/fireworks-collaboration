@@ -14,7 +14,7 @@ import {
   renameItem as apiRenameItem,
   deleteItem as apiDeleteItem,
   parseConfig,
-} from "../api/vitepress";
+} from "@/api/vitepress";
 
 export const useDocumentStore = defineStore("document", () => {
   // ==========================================================================
@@ -220,7 +220,7 @@ export const useDocumentStore = defineStore("document", () => {
   async function loadDocumentContent(path: string) {
     loadingContent.value = true;
     try {
-      const { readDocument } = await import("../api/vitepress");
+      const { readDocument } = await import("@/api/vitepress");
       const { loadMarkdownToEditor } = await import(
         "../utils/blocknote-adapter"
       );
@@ -242,7 +242,7 @@ export const useDocumentStore = defineStore("document", () => {
 
     isSaving.value = true;
     try {
-      const { saveDocument } = await import("../api/vitepress");
+      const { saveDocument } = await import("@/api/vitepress");
       const { saveEditorToMarkdown } = await import(
         "../utils/blocknote-adapter"
       );

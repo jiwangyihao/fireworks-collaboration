@@ -25,7 +25,7 @@ import {
   addWorktree,
   removeWorktree,
   getRemoteBranches,
-} from "../tasks";
+} from "@/api/tasks";
 
 describe("api/git extended", () => {
   beforeEach(() => {

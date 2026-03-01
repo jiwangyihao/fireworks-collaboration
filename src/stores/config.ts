@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
-import type { AppConfig } from "../api/config";
-import { getConfig, setConfig } from "../api/config";
+import type { AppConfig } from "@/api/config";
+import { getConfig, setConfig } from "@/api/config";
 
 export const useConfigStore = defineStore("config", {
   state: () => ({

@@ -6,29 +6,29 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { listen } from "@tauri-apps/api/event";
-import { useToastStore } from "../stores/toast";
-import { useDocumentStore } from "../stores/document";
+import { useToastStore } from "@/stores/toast";
+import { useDocumentStore } from "@/stores/document";
 import { open } from "@tauri-apps/plugin-shell";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   type DocTreeNode,
   startDevServer,
   stopDevServer,
-} from "../api/vitepress";
-import { useWorkspaceStore } from "../stores/workspace";
-import { useGitStore } from "../stores/git";
+} from "@/api/vitepress";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { useGitStore } from "@/stores/git";
 
-import BaseIcon from "../components/BaseIcon.vue";
-import DocumentTree from "../components/document/DocumentTree.vue";
-import InputModal from "../components/InputModal.vue";
-import ConfirmModal from "../components/ConfirmModal.vue";
-import FrontmatterPanel from "../components/editor/FrontmatterPanel.vue";
-import ContextMenu from "../components/ContextMenu.vue";
-import DropdownMenu from "../components/DropdownMenu.vue";
-import MenuItem from "../components/MenuItem.vue";
-import GitStatusIndicator from "../components/git/GitStatusIndicator.vue";
-import AIUsageIndicator from "../components/git/AIUsageIndicator.vue";
-import CollaborationControlPanel from "../components/git/CollaborationControlPanel.vue";
+import BaseIcon from "@/components/BaseIcon.vue";
+import DocumentTree from "@/views/document/components/document/DocumentTree.vue";
+import InputModal from "@/components/InputModal.vue";
+import ConfirmModal from "@/components/ConfirmModal.vue";
+import FrontmatterPanel from "@/components/editor/FrontmatterPanel.vue";
+import ContextMenu from "@/components/ContextMenu.vue";
+import DropdownMenu from "@/components/DropdownMenu.vue";
+import MenuItem from "@/components/MenuItem.vue";
+import GitStatusIndicator from "@/components/git/GitStatusIndicator.vue";
+import AIUsageIndicator from "@/components/git/AIUsageIndicator.vue";
+import CollaborationControlPanel from "@/views/document/components/panel/CollaborationControlPanel.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -91,7 +91,7 @@ watch(loadingContent, (isLoading) => {
   }
 });
 
-import BlockEditor from "../components/editor/BlockEditor.vue";
+import BlockEditor from "@/components/editor/BlockEditor.vue";
 
 async function handleSaveDocument() {
   try {

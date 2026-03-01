@@ -39,9 +39,9 @@ vi.mock("../../../api/config", () => ({
   setConfig: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { httpFakeRequest } from "../../../api/http";
-import { setConfig } from "../../../api/config";
-import HttpTester from "../HttpTester.vue";
+import { httpFakeRequest } from "@/api/http";
+import { setConfig } from "@/api/config";
+import HttpTester from "@/views/developer-tools/HttpTester.vue";
 
 describe("views/HttpTester", () => {
   beforeEach(() => {

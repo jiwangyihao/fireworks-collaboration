@@ -1,7 +1,7 @@
-import { invoke } from "./tauri";
+import { invoke } from "@/api/tauri";
 import { listen } from "@tauri-apps/api/event";
-import { useTasksStore } from "../stores/tasks";
-import { useLogsStore } from "../stores/logs";
+import { useTasksStore } from "@/stores/tasks";
+import { useLogsStore } from "@/stores/logs";
 
 export interface TaskStateEventPayload {
   taskId: string;

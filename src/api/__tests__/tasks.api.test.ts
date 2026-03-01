@@ -16,8 +16,8 @@ import {
   startSleepTask,
   listTasks,
   cancelTask,
-} from "../tasks";
-import { useTasksStore } from "../../stores/tasks";
+} from "@/api/tasks";
+import { useTasksStore } from "@/stores/tasks";
 
 interface ListenCall {
   evt: string;

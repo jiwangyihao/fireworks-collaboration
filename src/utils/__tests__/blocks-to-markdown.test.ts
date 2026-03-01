@@ -9,7 +9,7 @@ import {
   blocksToMarkdown,
   documentToMarkdown,
   singleBlockToMarkdown,
-} from "../blocks-to-markdown";
+} from "@/utils/blocks-to-markdown";
 import type { Document } from "@/types/document";
 import { generateBlockId } from "@/types/block";
 

@@ -37,8 +37,8 @@ import {
   type IncludeBlock,
   generateBlockId,
   createShikiCodeBlock,
-} from "../types/block";
-import type { Frontmatter, Document } from "../types/document";
+} from "@/types/block";
+import type { Frontmatter, Document } from "@/types/document";
 
 // 容器类型默认标题（与 VitePress 官方一致）
 const containerDefaultTitles: Record<ContainerType, string> = {

@@ -8,20 +8,20 @@
  */
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { useVirtualizer } from "@tanstack/vue-virtual";
-import { useGitStore } from "../../stores/git";
+import { useGitStore } from "@/stores/git";
 import {
   parseDiff,
   parseUnifiedDiff,
   getLineNumberWidth,
   type ParsedDiff,
-} from "./diff/diff-parser";
+} from "@/components/git/diff/diff-parser";
 import {
   DiffRowType,
   type DiffRow,
   type IDiffSelection,
   type IChangeRange,
-} from "./diff/diff-types";
-import DiffRowComponent from "./diff/DiffRow.vue";
+} from "@/components/git/diff/diff-types";
+import DiffRowComponent from "@/components/git/diff/DiffRow.vue";
 
 const props = defineProps<{
   original: string;

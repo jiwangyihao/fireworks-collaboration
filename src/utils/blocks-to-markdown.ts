@@ -24,8 +24,8 @@ import {
   type VueComponentBlock,
   type IncludeBlock,
   type ShikiCodeBlock,
-} from "../types/block";
-import type { Document, Frontmatter } from "../types/document";
+} from "@/types/block";
+import type { Document, Frontmatter } from "@/types/document";
 
 import yaml from "yaml";
 

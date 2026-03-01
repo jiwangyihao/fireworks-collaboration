@@ -5,7 +5,7 @@
  * (Refactored to use BaseModal)
  */
 import { ref, watch, nextTick } from "vue";
-import BaseModal from "./BaseModal.vue";
+import BaseModal from "@/components/BaseModal.vue";
 
 const props = withDefaults(
   defineProps<{

@@ -10,7 +10,7 @@ import {
   blocksToMarkdown,
   parseMarkdownDocument,
   documentToMarkdown,
-} from "../markdown-converter";
+} from "@/utils/markdown-converter";
 import type {
   HeadingBlock,
   ParagraphBlock,
@@ -25,7 +25,7 @@ import type {
   QuoteBlock,
   ImageBlock,
   TableBlock,
-} from "../markdown-converter";
+} from "@/utils/markdown-converter";
 
 // ============================================================================
 // Markdown → Block 测试

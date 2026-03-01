@@ -15,9 +15,9 @@ vi.mock("../../../api/tasks", () => ({
   listTasks: vi.fn().mockResolvedValue([]),
 }));
 
-import GitPanel from "../GitPanel.vue";
-import { startGitClone, startGitFetch, startGitPush, startGitInit, startGitAdd, startGitCommit, cancelTask } from "../../../api/tasks";
-import { useTasksStore } from "../../../stores/tasks";
+import GitPanel from "@/views/developer-tools/GitPanel.vue";
+import { startGitClone, startGitFetch, startGitPush, startGitInit, startGitAdd, startGitCommit, cancelTask } from "@/api/tasks";
+import { useTasksStore } from "@/stores/tasks";
 
 describe("views/GitPanel", () => {
   beforeEach(() => setActivePinia(createPinia()));

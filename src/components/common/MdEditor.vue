@@ -2,9 +2,9 @@
 import { shallowRef } from "vue";
 import { MdEditor as MdEditorV3, NormalToolbar } from "md-editor-v3";
 import "md-editor-v3/lib/style.css";
-import BaseIcon from "../BaseIcon.vue";
+import BaseIcon from "@/components/BaseIcon.vue";
 // 处理外部链接
-import { useExternalLink } from "../../composables/useExternalLink";
+import { useExternalLink } from "@/composables/useExternalLink";
 
 const props = withDefaults(
   defineProps<{

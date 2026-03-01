@@ -1,4 +1,4 @@
-import { getIpPoolSnapshot, type IpPoolSnapshot } from "../api/ip-pool";
+import { getIpPoolSnapshot, type IpPoolSnapshot } from "@/api/ip-pool";
 
 export type PreheatWarmupState =
   | { state: "disabled" }

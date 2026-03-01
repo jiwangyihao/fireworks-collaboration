@@ -20,7 +20,7 @@ import {
   type IDiffRowModified,
   type IDiffRowFoldedContext,
   type IChangeRange,
-} from "./diff-types";
+} from "@/components/git/diff/diff-types";
 
 export interface ParsedDiff {
   /** 所有行数据 */

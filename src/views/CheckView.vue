@@ -10,21 +10,21 @@ import {
   UserInfo,
   validateToken,
   syncCredentialToBackend,
-} from "../utils/github-auth";
-import { createCallbackServer } from "../utils/oauth-server";
+} from "@/utils/github-auth";
+import { createCallbackServer } from "@/utils/oauth-server";
 import {
   checkGit,
   checkNode,
   checkPnpm,
   Status,
-} from "../utils/environ-check.ts";
+} from "@/utils/environ-check.ts";
 import { useRouter } from "vue-router";
-import { startIpPoolPreheater } from "../api/ip-pool";
-import { waitForIpPoolWarmup } from "../utils/check-preheat";
+import { startIpPoolPreheater } from "@/api/ip-pool";
+import { waitForIpPoolWarmup } from "@/utils/check-preheat";
 
 // 导入可复用组件
-import StatusList from "../components/StatusList.vue";
-import BaseIcon from "../components/BaseIcon.vue";
+import StatusList from "@/components/StatusList.vue";
+import BaseIcon from "@/components/BaseIcon.vue";
 
 const router = useRouter();
 

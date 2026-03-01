@@ -11,7 +11,7 @@ import {
   isLocalProxy,
   getProxyTypeDescription,
   type SystemProxy,
-} from "../system-proxy";
+} from "@/utils/system-proxy";
 
 describe("utils/system-proxy", () => {
   beforeEach(() => {

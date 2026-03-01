@@ -13,8 +13,8 @@ vi.mock("../github-auth", () => ({
   loadAccessToken: vi.fn(),
 }));
 
-import { loadAccessToken } from "../github-auth";
-import * as api from "../github-api";
+import { loadAccessToken } from "@/utils/github-auth";
+import * as api from "@/utils/github-api";
 
 function mockFetchResponse({
   ok,

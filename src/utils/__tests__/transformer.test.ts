@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { markdownToBlocks } from "../markdown-to-blocks";
-import { blocksToMarkdown } from "../blocks-to-markdown";
+import { markdownToBlocks } from "@/utils/markdown-to-blocks";
+import { blocksToMarkdown } from "@/utils/blocks-to-markdown";
 
 describe("Transformer Round-Trip", () => {
   it("should preserve basic text", async () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
-import { useTasksStore } from '../../stores/tasks';
+import { useTasksStore } from '@/stores/tasks';
 
 describe('lastError retriedTimes preservation', () => {
   beforeEach(()=>{ setActivePinia(createPinia()); });

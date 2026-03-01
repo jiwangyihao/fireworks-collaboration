@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
-import AuditLogView from "../AuditLogView.vue";
+import AuditLogView from "@/views/developer-tools/AuditLogView.vue";
 
 // Mock the credential API
 vi.mock("../../../api/credential", () => ({

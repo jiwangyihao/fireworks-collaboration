@@ -1,5 +1,5 @@
-import { invoke } from "./tauri";
-import type { HttpResponseOutput } from "./http";
+import { invoke } from "@/api/tauri";
+import type { HttpResponseOutput } from "@/api/http";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_REDIRECTS = 5;

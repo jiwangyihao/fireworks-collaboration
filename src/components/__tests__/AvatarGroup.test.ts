@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import AvatarGroup from "../AvatarGroup.vue";
-import type { AvatarItem } from "../AvatarGroup.vue";
+import AvatarGroup from "@/components/AvatarGroup.vue";
+import type { AvatarItem } from "@/components/AvatarGroup.vue";
 
 describe("AvatarGroup", () => {
   const mockItems: AvatarItem[] = [

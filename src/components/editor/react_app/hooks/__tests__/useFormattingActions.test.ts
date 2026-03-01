@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { useFormattingActions } from "../useFormattingActions";
+import { useFormattingActions } from "@/components/editor/react_app/hooks/useFormattingActions";
 
 const mockEditor = {
   toggleStyles: vi.fn(),

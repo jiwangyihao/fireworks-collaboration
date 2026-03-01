@@ -7,9 +7,9 @@
  * 每一行由左右两侧组成，每侧包含行号和内容
  */
 import { computed } from "vue";
-import { DiffRowType, type DiffRow } from "./diff-types";
-import { computeInlineDiff, type DiffToken } from "./inline-diff";
-import BaseIcon from "../../BaseIcon.vue";
+import { DiffRowType, type DiffRow } from "@/components/git/diff/diff-types";
+import { computeInlineDiff, type DiffToken } from "@/components/git/diff/inline-diff";
+import BaseIcon from "@/components/BaseIcon.vue";
 
 const props = defineProps<{
   row: DiffRow;

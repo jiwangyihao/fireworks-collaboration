@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
-import ConfirmModal from "../ConfirmModal.vue";
+import ConfirmModal from "@/components/ConfirmModal.vue";
 
 describe("ConfirmModal", () => {
   // Mock dialog methods

@@ -18,7 +18,7 @@ import {
   IncludeBlock,
   ShikiCodeBlock,
   QuoteBlock,
-} from "./blocks";
+} from "@/components/editor/react_app/blocks";
 
 // 创建自定义 Schema
 export const customSchema = BlockNoteSchema.create({

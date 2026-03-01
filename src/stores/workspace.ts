@@ -25,14 +25,14 @@ import {
   workspaceBatchClone as workspaceBatchCloneApi,
   workspaceBatchFetch as workspaceBatchFetchApi,
   workspaceBatchPush as workspaceBatchPushApi,
-} from "../api/workspace";
+} from "@/api/workspace";
 import {
   TemplateExportOptions,
   TemplateImportOptions,
   TemplateImportReport,
   exportTeamConfigTemplate,
   importTeamConfigTemplate,
-} from "../api/config";
+} from "@/api/config";
 
 interface WorkspaceState {
   current: WorkspaceInfo | null;

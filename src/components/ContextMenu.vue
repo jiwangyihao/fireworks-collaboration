@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import BasePopover from "./BasePopover.vue";
-import BaseMenu from "./BaseMenu.vue";
+import BasePopover from "@/components/BasePopover.vue";
+import BaseMenu from "@/components/BaseMenu.vue";
 
 interface Props {
   modelValue: boolean;

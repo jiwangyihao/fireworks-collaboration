@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { startGitClone, startGitFetch, startGitPush } from "../tasks";
+import { startGitClone, startGitFetch, startGitPush } from "@/api/tasks";
 
 describe("api/git clone 调用", () => {
   beforeEach(() => {

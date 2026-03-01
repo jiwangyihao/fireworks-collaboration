@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
-import DeveloperToolsView from "../DeveloperToolsView.vue";
+import DeveloperToolsView from "@/views/developer-tools/DeveloperToolsView.vue";
 
 // Create a mock router
 const router = createRouter({

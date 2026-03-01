@@ -1,4 +1,4 @@
-import { invoke } from "./tauri";
+import { invoke } from "@/api/tauri";
 
 export interface HttpCfg {
   fakeSniEnabled: boolean;

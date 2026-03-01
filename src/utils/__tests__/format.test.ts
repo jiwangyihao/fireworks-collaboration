@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { formatNumber, relativeTime } from "../format";
+import { formatNumber, relativeTime } from "@/utils/format";
 
 describe("format utils", () => {
   describe("formatNumber", () => {

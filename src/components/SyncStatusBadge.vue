@@ -4,8 +4,8 @@
  *
  * 显示仓库/分支的同步状态（已同步/领先/落后）
  */
-import BaseBadge from "./BaseBadge.vue";
-import BaseIcon from "./BaseIcon.vue";
+import BaseBadge from "@/components/BaseBadge.vue";
+import BaseIcon from "@/components/BaseIcon.vue";
 
 const props = withDefaults(
   defineProps<{

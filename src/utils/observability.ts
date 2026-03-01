@@ -3,7 +3,7 @@ import type {
   HistogramPoint,
   MetricsSnapshot,
   MetricsSnapshotSeries,
-} from "../api/metrics";
+} from "@/api/metrics";
 
 export interface NormalizedPoint {
   x: number;

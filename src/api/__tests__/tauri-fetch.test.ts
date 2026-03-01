@@ -8,8 +8,8 @@ vi.mock("../tauri", () => ({
   invoke: mockInvoke,
 }));
 
-import { fetch as tauriFetch } from "../tauri-fetch";
-import type { HttpResponseOutput } from "../http";
+import { fetch as tauriFetch } from "@/api/tauri-fetch";
+import type { HttpResponseOutput } from "@/api/http";
 
 function createResponse(
   overrides: Partial<HttpResponseOutput>

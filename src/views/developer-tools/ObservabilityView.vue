@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import TimeRangeSelector from "../../components/developer-tools/observability/TimeRangeSelector.vue";
-import OverviewPanel from "../../components/developer-tools/observability/OverviewPanel.vue";
-import GitPanel from "../../components/developer-tools/observability/GitPanel.vue";
-import NetworkPanel from "../../components/developer-tools/observability/NetworkPanel.vue";
-import IpPoolPanel from "../../components/developer-tools/observability/IpPoolPanel.vue";
-import TlsPanel from "../../components/developer-tools/observability/TlsPanel.vue";
-import ProxyPanel from "../../components/developer-tools/observability/ProxyPanel.vue";
-import AlertsPanel from "../../components/developer-tools/observability/AlertsPanel.vue";
-import { useMetricsStore, type MetricsQuery } from "../../stores/metrics";
-import type { MetricsRange } from "../../api/metrics";
-import { useConfigStore } from "../../stores/config";
+import TimeRangeSelector from "@/views/developer-tools/components/observability/TimeRangeSelector.vue";
+import OverviewPanel from "@/views/developer-tools/components/observability/OverviewPanel.vue";
+import GitPanel from "@/views/developer-tools/components/observability/GitPanel.vue";
+import NetworkPanel from "@/views/developer-tools/components/observability/NetworkPanel.vue";
+import IpPoolPanel from "@/views/developer-tools/components/observability/IpPoolPanel.vue";
+import TlsPanel from "@/views/developer-tools/components/observability/TlsPanel.vue";
+import ProxyPanel from "@/views/developer-tools/components/observability/ProxyPanel.vue";
+import AlertsPanel from "@/views/developer-tools/components/observability/AlertsPanel.vue";
+import { useMetricsStore, type MetricsQuery } from "@/stores/metrics";
+import type { MetricsRange } from "@/api/metrics";
+import { useConfigStore } from "@/stores/config";
 
 const BASE_METRIC_NAMES = [
   "git_tasks_total",

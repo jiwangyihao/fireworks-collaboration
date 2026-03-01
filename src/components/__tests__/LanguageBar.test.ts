@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import LanguageBar from "../LanguageBar.vue";
+import LanguageBar from "@/components/LanguageBar.vue";
 
 describe("LanguageBar", () => {
   const mockLanguages = {

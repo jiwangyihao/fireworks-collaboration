@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
 import BaseIcon from "@/components/BaseIcon.vue";
-import BaseMenu from "./BaseMenu.vue";
-import BasePopover from "./BasePopover.vue";
+import BaseMenu from "@/components/BaseMenu.vue";
+import BasePopover from "@/components/BasePopover.vue";
 
 interface Props {
   label: string;

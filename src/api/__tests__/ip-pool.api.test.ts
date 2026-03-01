@@ -15,8 +15,8 @@ import {
   type IpPoolSnapshot,
   type IpSelectionResult,
   type IpPoolPreheatActivation,
-} from "../ip-pool";
-import type { IpPoolRuntimeConfig, IpPoolFileConfig } from "../config";
+} from "@/api/ip-pool";
+import type { IpPoolRuntimeConfig, IpPoolFileConfig } from "@/api/config";
 
 const mockInvoke = invoke as unknown as Mock;
 

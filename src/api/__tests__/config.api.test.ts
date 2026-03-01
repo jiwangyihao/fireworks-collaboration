@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { getConfig, setConfig, type AppConfig } from "../config";
+import { getConfig, setConfig, type AppConfig } from "@/api/config";
 
 const fakeCfg = {
   http: {

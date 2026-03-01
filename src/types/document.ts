@@ -5,7 +5,7 @@
  * 用于 E1（VitePress 项目集成）阶段的文档管理。
  */
 
-import type { Block } from "./block";
+import type { Block } from "@/types/block";
 
 // ============================================================================
 // Frontmatter 类型

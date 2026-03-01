@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
-import InputModal from "../InputModal.vue";
-import BaseModal from "../BaseModal.vue";
+import InputModal from "@/components/InputModal.vue";
+import BaseModal from "@/components/BaseModal.vue";
 
 // Mock BaseModal to avoid dialog issues in test environment
 vi.mock("../BaseModal.vue", () => ({

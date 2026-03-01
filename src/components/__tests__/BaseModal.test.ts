@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import BaseModal from "../BaseModal.vue";
+import BaseModal from "@/components/BaseModal.vue";
 
 describe("BaseModal", () => {
   it("renders with default props", () => {

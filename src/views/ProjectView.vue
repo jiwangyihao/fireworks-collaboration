@@ -12,21 +12,21 @@ import {
 } from "vue";
 import { storeToRefs } from "pinia";
 import { useRouter } from "vue-router";
-import { useProjectStore } from "../stores/project";
-import { useToastStore } from "../stores/toast";
-import { invoke } from "../api/tauri";
-import { detectVitePressProject } from "../api/vitepress";
+import { useProjectStore } from "@/stores/project";
+import { useToastStore } from "@/stores/toast";
+import { invoke } from "@/api/tauri";
+import { detectVitePressProject } from "@/api/vitepress";
 
 // 导入可复用组件
-import StatusCard from "../components/StatusCard.vue";
-import SyncStatusBadge from "../components/SyncStatusBadge.vue";
-import LanguageBar from "../components/LanguageBar.vue";
-import ConfirmModal from "../components/ConfirmModal.vue";
-import EmptyState from "../components/EmptyState.vue";
-import AvatarGroup, { type AvatarItem } from "../components/AvatarGroup.vue";
-import BaseIcon from "../components/BaseIcon.vue";
-import { formatNumber, relativeTime } from "../utils/format";
-import { initTokenTracking, clearTokenUsage } from "../utils/token-tracker";
+import StatusCard from "@/components/StatusCard.vue";
+import SyncStatusBadge from "@/components/SyncStatusBadge.vue";
+import LanguageBar from "@/components/LanguageBar.vue";
+import ConfirmModal from "@/components/ConfirmModal.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import AvatarGroup, { type AvatarItem } from "@/components/AvatarGroup.vue";
+import BaseIcon from "@/components/BaseIcon.vue";
+import { formatNumber, relativeTime } from "@/utils/format";
+import { initTokenTracking, clearTokenUsage } from "@/utils/token-tracker";
 
 const router = useRouter();
 const projectStore = useProjectStore();
@@ -85,7 +85,7 @@ async function loadRemoteBranches() {
 
   loadingRemoteBranches.value = true;
   try {
-    const { getRemoteBranches } = await import("../api/tasks");
+    const { getRemoteBranches } = await import("@/api/tasks");
     remoteBranches.value = await getRemoteBranches(
       localStatus.value.path,
       "origin",
@@ -148,7 +148,7 @@ async function handleCreateWorktree() {
   }
 
   try {
-    const { addWorktree } = await import("../api/tasks");
+    const { addWorktree } = await import("@/api/tasks");
     const { appDataDir } = await import("@tauri-apps/api/path");
 
     const dataDir = await appDataDir();
@@ -222,7 +222,7 @@ async function confirmDeleteWorktree(force = false) {
   deletingWorktreePath.value = pathToDelete;
 
   try {
-    const { removeWorktree, deleteGitBranch } = await import("../api/tasks");
+    const { removeWorktree, deleteGitBranch } = await import("@/api/tasks");
 
     console.time("removeWorktree");
     // 删除 worktree（如果需要删除远端分支，也在这里处理）
@@ -341,7 +341,7 @@ async function handleForceSyncFork() {
 
 // Clone仓库
 // 引入任务Store
-import { useTasksStore } from "../stores/tasks";
+import { useTasksStore } from "@/stores/tasks";
 const tasksStore = useTasksStore();
 const cloningTaskId = ref<string | null>(null);
 
@@ -392,7 +392,7 @@ async function handleClone() {
       projectStore.forkRepo.html_url + ".git";
 
     // 调用后端Git clone命令 (返回TaskId)
-    const { startGitClone } = await import("../api/tasks");
+    const { startGitClone } = await import("@/api/tasks");
     const taskId = await startGitClone(cloneUrl, clonePath);
     cloningTaskId.value = taskId;
 
@@ -441,7 +441,7 @@ async function handleFetch() {
 
   try {
     projectStore.loadingState = "fetching" as any;
-    const { startGitFetch } = await import("../api/tasks");
+    const { startGitFetch } = await import("@/api/tasks");
     const cloneUrl =
       projectStore.forkRepo.clone_url ||
       projectStore.forkRepo.html_url + ".git";
@@ -484,7 +484,7 @@ watch(
             return;
           }
 
-          const { startGitReset } = await import("../api/tasks");
+          const { startGitReset } = await import("@/api/tasks");
           const resetTaskId = await startGitReset({
             dest: localStatus.value!.path!,
             reference: trackingBranch,
@@ -531,7 +531,7 @@ async function handlePull() {
     pullingPhase.value = "fetch";
 
     // 先 fetch
-    const { startGitFetch } = await import("../api/tasks");
+    const { startGitFetch } = await import("@/api/tasks");
     const cloneUrl =
       projectStore.forkRepo?.clone_url ||
       projectStore.forkRepo?.html_url + ".git";
@@ -568,11 +568,11 @@ async function handlePushWorktree(wtPath: string) {
       });
       if (!creds) {
         toastStore.error("未找到 GitHub 凭据，正在尝试重新同步...");
-        const token = await import("../utils/github-auth").then((m) =>
+        const token = await import("@/utils/github-auth").then((m) =>
           m.loadAccessToken()
         );
         if (token) {
-          await import("../utils/github-auth").then((m) =>
+          await import("@/utils/github-auth").then((m) =>
             m.syncCredentialToBackend(token)
           );
           toastStore.success("凭据已重新同步，请重试");
@@ -586,7 +586,7 @@ async function handlePushWorktree(wtPath: string) {
     }
 
     pushingWorktreePaths.add(wtPath);
-    const { startGitPush } = await import("../api/tasks");
+    const { startGitPush } = await import("@/api/tasks");
     const pushArgs = {
       dest: wtPath,
       useStoredCredential: true,
@@ -650,7 +650,7 @@ onMounted(async () => {
   ) {
     try {
       projectStore.loadingState = "fetching" as any;
-      const { startGitFetch } = await import("../api/tasks");
+      const { startGitFetch } = await import("@/api/tasks");
       const cloneUrl =
         projectStore.forkRepo.clone_url ||
         projectStore.forkRepo.html_url + ".git";

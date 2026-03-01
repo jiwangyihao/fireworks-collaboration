@@ -6,7 +6,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import HomeView from "../HomeView.vue";
+import HomeView from "@/views/HomeView.vue";
 
 describe("views/HomeView", () => {
   beforeEach(() => {

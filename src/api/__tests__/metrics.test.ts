@@ -13,7 +13,7 @@ vi.mock("../tauri", () => ({
   invoke: mockInvoke,
 }));
 
-import { fetchMetricsSnapshot, type MetricsRange } from "../metrics";
+import { fetchMetricsSnapshot, type MetricsRange } from "@/api/metrics";
 
 function createResponse({
   ok,

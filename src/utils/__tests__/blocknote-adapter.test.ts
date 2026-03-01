@@ -10,7 +10,7 @@ import {
   blockNoteToInternal,
   loadMarkdownToEditor,
   saveEditorToMarkdown,
-} from "../blocknote-adapter";
+} from "@/utils/blocknote-adapter";
 import type { HeadingBlock, ParagraphBlock } from "@/types/block";
 import { generateBlockId } from "@/types/block";
 

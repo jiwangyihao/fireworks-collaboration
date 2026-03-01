@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openPath: vi.fn(),
 }));
 
-import { fetch as tauriFetch } from "../../api/tauri-fetch";
+import { fetch as tauriFetch } from "@/api/tauri-fetch";
 import { openPath } from "@tauri-apps/plugin-opener";
 import {
   generateAuthUrl,
@@ -18,7 +18,7 @@ import {
   getUserInfo,
   removeAccessToken,
   startOAuthFlow,
-} from "../github-auth";
+} from "@/utils/github-auth";
 
 function mockResponse({
   ok,
