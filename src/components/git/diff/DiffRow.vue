@@ -180,12 +180,12 @@ const rightGutterStyle = computed(() => ({
             </button>
           </div>
         </div>
-        <span v-else>...</span>
+        <span v-else></span>
       </div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
     <div class="diff-side diff-side-after hunk-side">
-      <div class="diff-gutter hunk-gutter" :style="rightGutterStyle">...</div>
+      <div class="diff-gutter hunk-gutter" :style="rightGutterStyle"></div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
   </div>

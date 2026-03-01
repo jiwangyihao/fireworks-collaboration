@@ -59,7 +59,7 @@ const scrollContainerRef = ref<HTMLElement | null>(null);
 const parsedDiff = computed<ParsedDiff>(() => {
   // 优先使用 Git 后端输出的 unified diff（与 Git 结果完全一致）
   if (props.unifiedDiff) {
-    return parseUnifiedDiff(props.unifiedDiff);
+    return parseUnifiedDiff(props.unifiedDiff, props.original);
   }
   // 回退：前端计算 diff（用于调试页面等非 Git 场景）
   return parseDiff(props.original, props.modified);
@@ -67,13 +67,6 @@ const parsedDiff = computed<ParsedDiff>(() => {
 
 // rows 用 ref 管理（支持折叠展开）
 const rows = ref<DiffRow[]>([]);
-watch(
-  () => parsedDiff.value,
-  (newParsed) => {
-    rows.value = [...newParsed.rows];
-  },
-  { immediate: true },
-);
 
 /** 展开折叠的上下文区域 */
 const expandFold = (index: number) => {
@@ -129,6 +122,24 @@ const selection = ref<IDiffSelection>({
 const isDragging = ref(false);
 const wasDragging = ref(false); // 用于防止 drag 结束后立刻触发 click 清除
 const hoveredRowIndex = ref(-1);
+
+watch(
+  () => parsedDiff.value,
+  (newParsed) => {
+    rows.value = [...newParsed.rows];
+    // diff 变动（例如切换文件）时，重置所有状态
+    selection.value = {
+      startIndex: -1,
+      endIndex: -1,
+      side: "LEFT",
+      active: false,
+    };
+    isDragging.value = false;
+    wasDragging.value = false;
+    hoveredRowIndex.value = -1;
+  },
+  { immediate: true },
+);
 
 // === 搜索功能 ===
 const searchVisible = ref(false);
