@@ -9,7 +9,7 @@
 import { computed } from "vue";
 import { DiffRowType, type DiffRow } from "@/components/git/diff/diff-types";
 import { computeInlineDiff, type DiffToken } from "@/components/git/diff/inline-diff";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 const props = defineProps<{
   row: DiffRow;

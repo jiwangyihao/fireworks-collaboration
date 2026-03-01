@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import SyncStatusBadge from "@/components/SyncStatusBadge.vue";
-import BaseBadge from "@/components/BaseBadge.vue";
-import BaseIcon from "@/components/BaseIcon.vue";
+import SyncStatusBadge from "@/components/widget/SyncStatusBadge.vue";
+import BaseBadge from "@/components/ui/BaseBadge.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 describe("SyncStatusBadge", () => {
   describe("synced state", () => {

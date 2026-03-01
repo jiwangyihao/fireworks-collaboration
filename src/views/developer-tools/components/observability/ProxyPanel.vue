@@ -4,7 +4,7 @@ import type { MetricsSnapshot } from "@/api/metrics";
 import MetricCard from "@/views/developer-tools/components/observability/MetricCard.vue";
 import MetricChart, { type ChartSeries } from "@/views/developer-tools/components/observability/MetricChart.vue";
 import LoadingState from "@/views/developer-tools/components/observability/LoadingState.vue";
-import EmptyState from "@/views/developer-tools/components/observability/EmptyState.vue";
+import EmptyState from "@/components/feedback/EmptyState.vue";
 import {
   aggregatedCounterSeries,
   formatNumber,

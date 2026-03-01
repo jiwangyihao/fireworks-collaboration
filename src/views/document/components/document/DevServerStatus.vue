@@ -3,7 +3,7 @@ import { ref, onMounted, onUnmounted } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useToastStore } from "@/stores/toast";
 import { startDevServer, stopDevServer } from "@/api/vitepress";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 const props = defineProps<{
   projectPath: string;

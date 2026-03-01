@@ -90,7 +90,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { type DocTreeNode } from "@/api/vitepress";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 const props = defineProps<{
   node: DocTreeNode;

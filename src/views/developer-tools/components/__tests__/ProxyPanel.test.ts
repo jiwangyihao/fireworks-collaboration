@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
 import ProxyPanel from "@/views/developer-tools/components/observability/ProxyPanel.vue";
 import LoadingState from "@/views/developer-tools/components/observability/LoadingState.vue";
-import EmptyState from "@/views/developer-tools/components/observability/EmptyState.vue";
+import EmptyState from "@/components/feedback/EmptyState.vue";
 
 describe("ProxyPanel", () => {
   describe("loading state", () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import BaseMenu from "@/components/BaseMenu.vue";
-import BasePopover from "@/components/BasePopover.vue";
+import BaseMenu from "@/components/ui/BaseMenu.vue";
+import BasePopover from "@/components/ui/BasePopover.vue";
 
 interface Props {
   isOpen: boolean;

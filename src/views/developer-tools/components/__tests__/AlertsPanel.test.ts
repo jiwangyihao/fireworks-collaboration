@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
 import AlertsPanel from "@/views/developer-tools/components/observability/AlertsPanel.vue";
 import LoadingState from "@/views/developer-tools/components/observability/LoadingState.vue";
-import EmptyState from "@/views/developer-tools/components/observability/EmptyState.vue";
+import EmptyState from "@/components/feedback/EmptyState.vue";
 
 describe("AlertsPanel", () => {
   describe("loading state", () => {

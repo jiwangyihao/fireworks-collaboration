@@ -9,7 +9,7 @@ import {
   onTokenUpdate,
   type WorktreeTokenUsage,
 } from "@/utils/token-tracker";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 const wsStore = useWorkspaceStore();
 const toast = useToastStore();

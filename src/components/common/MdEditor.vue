@@ -2,7 +2,7 @@
 import { shallowRef } from "vue";
 import { MdEditor as MdEditorV3, NormalToolbar } from "md-editor-v3";
 import "md-editor-v3/lib/style.css";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 // 处理外部链接
 import { useExternalLink } from "@/composables/useExternalLink";
 

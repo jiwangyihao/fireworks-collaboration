@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import EmptyState from "@/views/developer-tools/components/observability/EmptyState.vue";
+import EmptyState from "@/components/feedback/EmptyState.vue";
 
 describe("EmptyState (observability)", () => {
   describe("rendering", () => {

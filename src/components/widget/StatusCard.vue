@@ -4,8 +4,8 @@
  *
  * 基于 BaseCard，用于显示带标题、图标、徽章和加载状态的卡片
  */
-import BaseCard from "@/components/BaseCard.vue";
-import BaseBadge from "@/components/BaseBadge.vue";
+import BaseCard from "@/components/ui/BaseCard.vue";
+import BaseBadge from "@/components/ui/BaseBadge.vue";
 
 withDefaults(
   defineProps<{

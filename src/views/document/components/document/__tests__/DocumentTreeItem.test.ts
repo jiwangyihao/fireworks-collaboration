@@ -4,7 +4,7 @@ import DocumentTreeItem from "@/views/document/components/document/DocumentTreeI
 import type { DocTreeNode } from "@/api/vitepress";
 
 // Mock BaseIcon
-vi.mock("../BaseIcon.vue", () => ({
+vi.mock("@/components/ui/BaseIcon.vue", () => ({
   default: {
     template: '<span class="base-icon"></span>',
   },

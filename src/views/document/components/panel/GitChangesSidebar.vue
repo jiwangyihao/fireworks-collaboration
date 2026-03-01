@@ -9,12 +9,12 @@ import { useToastStore } from "@/stores/toast";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { invoke } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
-import BaseIcon from "@/components/BaseIcon.vue";
-import ConfirmModal from "@/components/ConfirmModal.vue";
-import ContextMenu from "@/components/ContextMenu.vue";
-import MenuItem from "@/components/MenuItem.vue";
-import SubMenu from "@/components/SubMenu.vue";
-import DropdownMenu from "@/components/DropdownMenu.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
+import ConfirmModal from "@/components/feedback/ConfirmModal.vue";
+import ContextMenu from "@/components/menu/ContextMenu.vue";
+import MenuItem from "@/components/menu/MenuItem.vue";
+import SubMenu from "@/components/menu/SubMenu.vue";
+import DropdownMenu from "@/components/menu/DropdownMenu.vue";
 import { formatCommitMessage, parseCommitMessage } from "@/utils/ai";
 
 const gitStore = useGitStore();

@@ -23,8 +23,8 @@ import { startIpPoolPreheater } from "@/api/ip-pool";
 import { waitForIpPoolWarmup } from "@/utils/check-preheat";
 
 // 导入可复用组件
-import StatusList from "@/components/StatusList.vue";
-import BaseIcon from "@/components/BaseIcon.vue";
+import StatusList from "@/components/widget/StatusList.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 const router = useRouter();
 

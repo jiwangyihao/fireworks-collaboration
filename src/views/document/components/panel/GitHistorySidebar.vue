@@ -14,9 +14,9 @@ import {
   getCommitLocation,
   buildCommitUrl,
 } from "@/utils/commit-location";
-import BaseIcon from "@/components/BaseIcon.vue";
-import ContextMenu from "@/components/ContextMenu.vue";
-import MenuItem from "@/components/MenuItem.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
+import ContextMenu from "@/components/menu/ContextMenu.vue";
+import MenuItem from "@/components/menu/MenuItem.vue";
 
 const gitStore = useGitStore();
 const toast = useToastStore();

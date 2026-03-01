@@ -18,13 +18,13 @@ import { invoke } from "@/api/tauri";
 import { detectVitePressProject } from "@/api/vitepress";
 
 // 导入可复用组件
-import StatusCard from "@/components/StatusCard.vue";
-import SyncStatusBadge from "@/components/SyncStatusBadge.vue";
-import LanguageBar from "@/components/LanguageBar.vue";
-import ConfirmModal from "@/components/ConfirmModal.vue";
-import EmptyState from "@/components/EmptyState.vue";
-import AvatarGroup, { type AvatarItem } from "@/components/AvatarGroup.vue";
-import BaseIcon from "@/components/BaseIcon.vue";
+import StatusCard from "@/components/widget/StatusCard.vue";
+import SyncStatusBadge from "@/components/widget/SyncStatusBadge.vue";
+import LanguageBar from "@/components/widget/LanguageBar.vue";
+import ConfirmModal from "@/components/feedback/ConfirmModal.vue";
+import EmptyState from "@/components/feedback/EmptyState.vue";
+import AvatarGroup, { type AvatarItem } from "@/components/widget/AvatarGroup.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 import { formatNumber, relativeTime } from "@/utils/format";
 import { initTokenTracking, clearTokenUsage } from "@/utils/token-tracker";
 

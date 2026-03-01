@@ -15,10 +15,10 @@ import {
   getCommitLocation,
   buildFileUrl,
 } from "@/utils/commit-location";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 import DiffViewer from "@/components/git/DiffViewer.vue";
-import ContextMenu from "@/components/ContextMenu.vue";
-import MenuItem from "@/components/MenuItem.vue";
+import ContextMenu from "@/components/menu/ContextMenu.vue";
+import MenuItem from "@/components/menu/MenuItem.vue";
 
 const gitStore = useGitStore();
 const projectStore = useProjectStore();

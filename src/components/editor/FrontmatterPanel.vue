@@ -11,10 +11,10 @@
  */
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useDocumentStore } from "@/stores/document";
-import BaseIcon from "@/components/BaseIcon.vue";
-import DropdownMenu from "@/components/DropdownMenu.vue";
-import MenuItem from "@/components/MenuItem.vue";
-import SubMenu from "@/components/SubMenu.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
+import DropdownMenu from "@/components/menu/DropdownMenu.vue";
+import MenuItem from "@/components/menu/MenuItem.vue";
+import SubMenu from "@/components/menu/SubMenu.vue";
 
 // ========== 类型定义 ==========
 interface FieldConfig {

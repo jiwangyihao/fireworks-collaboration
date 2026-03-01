@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useDocumentStore } from "@/stores/document";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 import DevServerStatus from "@/views/document/components/document/DevServerStatus.vue";
 
 const router = useRouter();

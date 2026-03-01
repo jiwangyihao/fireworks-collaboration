@@ -18,7 +18,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 // Mock BaseIcon
-vi.mock("../BaseIcon.vue", () => ({
+vi.mock("@/components/ui/BaseIcon.vue", () => ({
   default: {
     template: '<span class="base-icon"></span>',
   },

@@ -18,14 +18,14 @@ import {
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useGitStore } from "@/stores/git";
 
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 import DocumentTree from "@/views/document/components/document/DocumentTree.vue";
-import InputModal from "@/components/InputModal.vue";
-import ConfirmModal from "@/components/ConfirmModal.vue";
+import InputModal from "@/components/feedback/InputModal.vue";
+import ConfirmModal from "@/components/feedback/ConfirmModal.vue";
 import FrontmatterPanel from "@/components/editor/FrontmatterPanel.vue";
-import ContextMenu from "@/components/ContextMenu.vue";
-import DropdownMenu from "@/components/DropdownMenu.vue";
-import MenuItem from "@/components/MenuItem.vue";
+import ContextMenu from "@/components/menu/ContextMenu.vue";
+import DropdownMenu from "@/components/menu/DropdownMenu.vue";
+import MenuItem from "@/components/menu/MenuItem.vue";
 import GitStatusIndicator from "@/components/git/GitStatusIndicator.vue";
 import AIUsageIndicator from "@/components/git/AIUsageIndicator.vue";
 import CollaborationControlPanel from "@/views/document/components/panel/CollaborationControlPanel.vue";

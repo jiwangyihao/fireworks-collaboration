@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import GlobalToast from "@/components/GlobalToast.vue";
+import GlobalToast from "@/components/feedback/GlobalToast.vue";
 import { useToastStore } from "@/stores/toast";
 
 describe("GlobalToast", () => {

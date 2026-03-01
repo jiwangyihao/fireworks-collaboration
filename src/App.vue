@@ -4,7 +4,7 @@ import { themeChange } from "theme-change";
 import { onMounted, provide, ref } from "vue";
 import { UserInfo } from "@/utils/github-auth.ts";
 // import GlobalErrors from "@/components/GlobalErrors.vue";
-import GlobalToast from "@/components/GlobalToast.vue";
+import GlobalToast from "@/components/feedback/GlobalToast.vue";
 
 onMounted(() => {
   themeChange(false);

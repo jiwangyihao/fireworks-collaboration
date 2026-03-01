@@ -320,7 +320,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
 import { getUserInfo } from "@/utils/github-auth";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 import {
   forkRepository,
   createPullRequest,

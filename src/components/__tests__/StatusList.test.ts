@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import StatusList from "@/components/StatusList.vue";
-import type { StatusItem } from "@/components/StatusList.vue";
+import StatusList from "@/components/widget/StatusList.vue";
+import type { StatusItem } from "@/components/widget/StatusList.vue";
 
 describe("StatusList", () => {
   const mockItems: StatusItem[] = [

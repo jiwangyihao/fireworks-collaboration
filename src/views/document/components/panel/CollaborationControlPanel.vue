@@ -9,9 +9,9 @@
 import { ref, computed, nextTick, watch } from "vue";
 import { useGitStore } from "@/stores/git";
 import { useToastStore } from "@/stores/toast";
-import BaseModal from "@/components/BaseModal.vue";
-import ConfirmModal from "@/components/ConfirmModal.vue";
-import BaseIcon from "@/components/BaseIcon.vue";
+import BaseModal from "@/components/ui/BaseModal.vue";
+import ConfirmModal from "@/components/feedback/ConfirmModal.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 // Tab Sidebar Components
 import GitChangesSidebar from "@/views/document/components/panel/GitChangesSidebar.vue";

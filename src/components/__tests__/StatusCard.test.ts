@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import StatusCard from "@/components/StatusCard.vue";
-import BaseCard from "@/components/BaseCard.vue";
-import BaseBadge from "@/components/BaseBadge.vue";
+import StatusCard from "@/components/widget/StatusCard.vue";
+import BaseCard from "@/components/ui/BaseCard.vue";
+import BaseBadge from "@/components/ui/BaseBadge.vue";
 
 describe("StatusCard", () => {
   describe("rendering", () => {

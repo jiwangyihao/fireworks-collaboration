@@ -7,9 +7,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useGitStore } from "@/stores/git";
 import { useProjectStore } from "@/stores/project";
 import { useToastStore } from "@/stores/toast";
-import BaseIcon from "@/components/BaseIcon.vue";
-import DropdownMenu from "@/components/DropdownMenu.vue";
-import MenuItem from "@/components/MenuItem.vue";
+import BaseIcon from "@/components/ui/BaseIcon.vue";
+import DropdownMenu from "@/components/menu/DropdownMenu.vue";
+import MenuItem from "@/components/menu/MenuItem.vue";
 
 const gitStore = useGitStore();
 const projectStore = useProjectStore();
