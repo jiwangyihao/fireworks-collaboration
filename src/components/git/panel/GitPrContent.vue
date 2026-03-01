@@ -80,6 +80,23 @@ const prFiles = computed(() => gitStore.prFiles);
 const prLoading = computed(() => gitStore.prLoading);
 const currentBranch = computed(() => gitStore.currentBranch);
 const prTimeline = computed(() => gitStore.prTimeline);
+const formattedCommentLinesText = computed(() => {
+  if (!diffCommentLines.value) return "评论文件";
+  const startSide =
+    diffCommentLines.value.startSide || diffCommentLines.value.side || "RIGHT";
+  const endSide = diffCommentLines.value.side || "RIGHT";
+  const startPrefix = startSide === "LEFT" ? "L" : "R";
+  const endPrefix = endSide === "LEFT" ? "L" : "R";
+
+  if (
+    diffCommentLines.value.startLine === diffCommentLines.value.endLine &&
+    startPrefix === endPrefix
+  ) {
+    return `评论代码行 ${startPrefix}${diffCommentLines.value.startLine}`;
+  }
+
+  return `评论代码行 ${startPrefix}${diffCommentLines.value.startLine}-${endPrefix}${diffCommentLines.value.endLine}`;
+});
 
 // PR File Diff Loading
 const handleSelectPrFile = async (file: any) => {
@@ -1913,11 +1930,7 @@ const handleMenuAction = async (
               <!-- Title Info (Left) -->
               <div class="flex items-center gap-2 overflow-hidden">
                 <span class="text-xs font-semibold whitespace-nowrap">
-                  {{
-                    diffCommentLines
-                      ? `评论代码行 ${diffCommentLines.startLine}-${diffCommentLines.endLine}`
-                      : "评论文件"
-                  }}
+                  {{ formattedCommentLinesText }}
                 </span>
                 <span class="text-xs text-base-content/50 truncate">
                   {{ selectedPrFile }}
