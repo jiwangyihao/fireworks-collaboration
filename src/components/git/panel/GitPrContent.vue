@@ -2016,7 +2016,7 @@ const handleMenuAction = async (
             </div>
 
             <!-- Right: Diff Viewer -->
-            <div class="flex-1 overflow-hidden relative">
+            <div class="flex-1 overflow-hidden relative min-h-0 flex flex-col">
               <div
                 v-if="loadingPrFileDiff"
                 class="absolute inset-0 flex items-center justify-center bg-base-100/50 z-10"

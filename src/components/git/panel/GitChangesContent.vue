@@ -30,7 +30,7 @@ const handleUnstaged = () => emit("unstaged");
 </script>
 
 <template>
-  <div class="flex-1 relative">
+  <div class="flex-1 relative overflow-hidden min-h-0">
     <DiffViewer
       :original="originalContent"
       :modified="modifiedContent"

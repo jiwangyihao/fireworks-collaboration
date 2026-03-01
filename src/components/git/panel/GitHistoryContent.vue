@@ -49,7 +49,7 @@ watch(
     } else {
       selectedCommitFile.value = null;
     }
-  }
+  },
 );
 
 // Reset when commit changes
@@ -59,7 +59,7 @@ watch(
     selectedCommitFile.value = null;
     historyOriginalContent.value = "";
     historyModifiedContent.value = "";
-  }
+  },
 );
 
 const getStatusIcon = (status: string) => {
@@ -85,7 +85,7 @@ const handleSelectCommitFile = async (file: any) => {
       if (parentHash) {
         historyOriginalContent.value = await gitStore.getFileContent(
           file.path,
-          parentHash
+          parentHash,
         );
       }
       historyModifiedContent.value = "";
@@ -93,18 +93,18 @@ const handleSelectCommitFile = async (file: any) => {
       historyOriginalContent.value = "";
       historyModifiedContent.value = await gitStore.getFileContent(
         file.path,
-        commitHash
+        commitHash,
       );
     } else {
       if (parentHash) {
         historyOriginalContent.value = await gitStore.getFileContent(
           file.path,
-          parentHash
+          parentHash,
         );
       }
       historyModifiedContent.value = await gitStore.getFileContent(
         file.path,
-        commitHash
+        commitHash,
       );
     }
   } catch (e) {
@@ -114,7 +114,7 @@ const handleSelectCommitFile = async (file: any) => {
 
 const openFileContextMenu = (
   event: MouseEvent,
-  file: { path: string; status: string }
+  file: { path: string; status: string },
 ) => {
   event.preventDefault();
   contextMenuFile.value = file;
@@ -196,7 +196,7 @@ const viewFileOnGitHub = async () => {
     PROJECT_CONFIG.UPSTREAM_REPO,
     upstreamUrl,
     forkOwner,
-    forkUrl
+    forkUrl,
   );
 
   if (result.location === "not-pushed") {
@@ -245,7 +245,7 @@ const viewFileOnGitHub = async () => {
                 committed on
                 {{
                   new Date(
-                    parseInt(gitStore.selectedCommit.date) * 1000
+                    parseInt(gitStore.selectedCommit.date) * 1000,
                   ).toLocaleDateString()
                 }}
               </span>
@@ -302,7 +302,7 @@ const viewFileOnGitHub = async () => {
         </div>
 
         <!-- Diff Viewer -->
-        <div class="flex-1 overflow-hidden relative">
+        <div class="flex-1 overflow-hidden relative min-h-0 flex flex-col">
           <div
             v-if="gitStore.loadingCommitDiff"
             class="absolute inset-0 flex items-center justify-center bg-base-100/50 z-10"

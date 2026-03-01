@@ -320,7 +320,7 @@ const selectedCommitFile = computed(() => {
         <!-- TAB MAIN CONTENT -->
         <div
           v-show="activeTab === 'changes'"
-          class="flex-1 flex flex-col overflow-hidden"
+          class="flex-1 flex flex-col overflow-hidden min-h-0"
         >
           <GitChangesContent
             :selected-file="selectedFile"
@@ -335,13 +335,13 @@ const selectedCommitFile = computed(() => {
         </div>
         <div
           v-show="activeTab === 'history'"
-          class="flex-1 flex flex-col overflow-hidden"
+          class="flex-1 flex flex-col overflow-hidden min-h-0"
         >
           <GitHistoryContent />
         </div>
         <div
           v-show="activeTab === 'pr'"
-          class="flex-1 flex flex-col overflow-hidden"
+          class="flex-1 flex flex-col overflow-hidden min-h-0"
         >
           <GitPrContent />
         </div>
