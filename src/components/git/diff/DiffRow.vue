@@ -81,6 +81,16 @@ const inlineDiff = computed(() => {
   );
 });
 
+/** 当前行是否是变更行（Added / Deleted / Modified），用于决定是否显示行级暂存按钮 */
+const isChangeLine = computed(() => {
+  const t = props.row.type;
+  return (
+    t === DiffRowType.Added ||
+    t === DiffRowType.Deleted ||
+    t === DiffRowType.Modified
+  );
+});
+
 const onGutterMouseDown = (side: "LEFT" | "RIGHT") => {
   emit("gutter-mousedown", props.index, side);
 };
@@ -217,7 +227,9 @@ const lineNumberStyle = computed(() => ({
         }}</span>
         <div
           v-if="
-            (isHovered || showActionsOnSelect) && (showComments || showStaging)
+            (isHovered || showActionsOnSelect) &&
+            (showComments ||
+              (showStaging && (isChangeLine || showActionsOnSelect)))
           "
           class="gutter-actions"
           @mousedown.stop
@@ -235,7 +247,9 @@ const lineNumberStyle = computed(() => ({
             </button>
           </div>
           <div
-            v-if="showStaging && !isStaged"
+            v-if="
+              showStaging && !isStaged && (isChangeLine || showActionsOnSelect)
+            "
             class="tooltip tooltip-right"
             :data-tip="showActionsOnSelect ? '暂存选区' : '暂存此行'"
           >
@@ -247,7 +261,9 @@ const lineNumberStyle = computed(() => ({
             </button>
           </div>
           <div
-            v-if="showStaging && !isStaged"
+            v-if="
+              showStaging && !isStaged && (isChangeLine || showActionsOnSelect)
+            "
             class="tooltip tooltip-right"
             :data-tip="showActionsOnSelect ? '丢弃选区' : '丢弃此行'"
           >
@@ -259,7 +275,9 @@ const lineNumberStyle = computed(() => ({
             </button>
           </div>
           <div
-            v-if="showStaging && isStaged"
+            v-if="
+              showStaging && isStaged && (isChangeLine || showActionsOnSelect)
+            "
             class="tooltip tooltip-right"
             :data-tip="showActionsOnSelect ? '取消暂存选区' : '取消暂存此行'"
           >
