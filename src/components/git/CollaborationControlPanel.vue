@@ -111,7 +111,8 @@ const handleDiscarded = async () => {
   if (selectedFile.value) {
     await nextTick();
     const fileStillExists = allFiles.value.some(
-      (f) => f.path === selectedFile.value,
+      (f) =>
+        f.path === selectedFile.value && f._staged === selectedFileStaged.value,
     );
     if (fileStillExists) {
       await handleSelectFile(selectedFile.value, selectedFileStaged.value);
@@ -119,6 +120,7 @@ const handleDiscarded = async () => {
       selectedFile.value = null;
       originalContent.value = "";
       modifiedContent.value = "";
+      diffContent.value = "";
     }
   }
 };
