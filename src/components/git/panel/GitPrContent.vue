@@ -14,7 +14,7 @@ import MdEditor from "../../common/MdEditor.vue";
 import DropdownMenu from "../../DropdownMenu.vue";
 import MenuItem from "../../MenuItem.vue";
 import DiffViewer from "../DiffViewer.vue";
-import DiffSnippet from "./diff/DiffSnippet.vue";
+import DiffSnippet from "../diff/DiffSnippet.vue";
 import { useAttachmentUpload } from "../../../composables/useAttachmentUpload";
 import { useExternalLink } from "../../../composables/useExternalLink";
 
