@@ -117,10 +117,10 @@ const onDiscardHunkClick = () => {
   emit("discard-hunk-click", props.index);
 };
 
-/** 左右两侧 gutter 的动态宽度样式（根据行号位数自适应，保留足够的按钮展示空间） */
-const gutterStyle = computed(() => ({
-  width: `max(60px, calc(${props.lineNumberWidth}ch + 16px))`,
-  minWidth: `max(60px, calc(${props.lineNumberWidth}ch + 16px))`,
+/** 通过给行号数字本身设定最小宽度并取消 gutter 的固定宽度，利用 padding 自然撑开容器，实现对齐和自适应 */
+const lineNumberStyle = computed(() => ({
+  minWidth: `${Math.max(3, props.lineNumberWidth)}ch`,
+  textAlign: "right" as const,
 }));
 </script>
 
@@ -137,7 +137,7 @@ const gutterStyle = computed(() => ({
     @mouseleave="onGutterMouseLeave"
   >
     <div class="diff-side diff-side-before hunk-side">
-      <div class="diff-gutter hunk-gutter" :style="gutterStyle">
+      <div class="diff-gutter hunk-gutter">
         <div
           v-if="showStaging && isHovered"
           class="gutter-actions"
@@ -180,12 +180,12 @@ const gutterStyle = computed(() => ({
             </button>
           </div>
         </div>
-        <span v-else></span>
+        <span class="line-number" :style="lineNumberStyle"></span>
       </div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
     <div class="diff-side diff-side-after hunk-side">
-      <div class="diff-gutter hunk-gutter" :style="gutterStyle"></div>
+      <div class="diff-gutter hunk-gutter"></div>
       <div class="diff-content hunk-content">{{ row.header }}</div>
     </div>
   </div>
@@ -207,13 +207,12 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
-        <span class="line-number">{{
+        <span class="line-number" :style="lineNumberStyle">{{
           formatLineNumber(row.beforeLineNumber)
         }}</span>
         <div
@@ -281,13 +280,12 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
-        <span class="line-number">{{
+        <span class="line-number" :style="lineNumberStyle">{{
           formatLineNumber(row.afterLineNumber)
         }}</span>
       </div>
@@ -314,7 +312,6 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter empty-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
@@ -376,6 +373,7 @@ const gutterStyle = computed(() => ({
             </button>
           </div>
         </div>
+        <span class="line-number" :style="lineNumberStyle"></span>
       </div>
       <div class="diff-content empty-content"></div>
     </div>
@@ -383,13 +381,12 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
-        <span class="line-number">{{
+        <span class="line-number" :style="lineNumberStyle">{{
           formatLineNumber(row.data.lineNumber)
         }}</span>
       </div>
@@ -416,13 +413,12 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter deleted-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
-        <span class="line-number">{{
+        <span class="line-number" :style="lineNumberStyle">{{
           formatLineNumber(row.data.lineNumber)
         }}</span>
         <div
@@ -490,12 +486,13 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter empty-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
-      ></div>
+      >
+        <span class="line-number" :style="lineNumberStyle"></span>
+      </div>
       <div class="diff-content empty-content"></div>
     </div>
   </div>
@@ -517,13 +514,12 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter deleted-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('LEFT')"
         @dblclick="onGutterDoubleClick('LEFT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
-        <span class="line-number">{{
+        <span class="line-number" :style="lineNumberStyle">{{
           formatLineNumber(row.beforeData.lineNumber)
         }}</span>
         <div
@@ -595,13 +591,12 @@ const gutterStyle = computed(() => ({
       <div
         class="diff-gutter added-gutter"
         :class="{ 'gutter-hovered': isHovered }"
-        :style="gutterStyle"
         @mousedown.prevent="onGutterMouseDown('RIGHT')"
         @dblclick="onGutterDoubleClick('RIGHT')"
         @mouseenter="onGutterMouseEnter"
         @mouseleave="onGutterMouseLeave"
       >
-        <span class="line-number">{{
+        <span class="line-number" :style="lineNumberStyle">{{
           formatLineNumber(row.afterData.lineNumber)
         }}</span>
       </div>
@@ -623,10 +618,9 @@ const gutterStyle = computed(() => ({
     <div class="diff-side diff-side-before folded-side">
       <div
         class="diff-gutter folded-gutter"
-        :style="gutterStyle"
         @click="emit('expand-fold', index)"
       >
-        ⋯
+        <span class="line-number" :style="lineNumberStyle">⋯</span>
       </div>
       <div
         class="diff-content folded-content"
@@ -638,10 +632,9 @@ const gutterStyle = computed(() => ({
     <div class="diff-side diff-side-after folded-side">
       <div
         class="diff-gutter folded-gutter"
-        :style="gutterStyle"
         @click="emit('expand-fold', index)"
       >
-        ⋯
+        <span class="line-number" :style="lineNumberStyle">⋯</span>
       </div>
       <div
         class="diff-content folded-content"
@@ -739,9 +732,6 @@ const gutterStyle = computed(() => ({
 .diff-gutter {
   position: relative;
   flex-shrink: 0;
-  width: 60px;
-  min-width: 60px;
-  padding: 0 8px 0 4px;
   text-align: right;
   color: var(--diff-gutter-color);
   background-color: var(--diff-gutter-bg);
@@ -750,6 +740,14 @@ const gutterStyle = computed(() => ({
   display: flex;
   align-items: center;
   justify-content: flex-end;
+}
+
+.diff-side-before .diff-gutter {
+  padding: 0 8px 0 32px;
+}
+
+.diff-side-after .diff-gutter {
+  padding: 0 8px;
 }
 
 .diff-gutter:hover {
