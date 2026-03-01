@@ -691,9 +691,23 @@ const handleStageHunk = async (change: IChangeRange) => {
     } else if (row.type === DiffRowType.Modified) {
       rowOrgLine = row.beforeData.lineNumber;
       rowModLine = row.afterData.lineNumber;
+    } else if (row.type === DiffRowType.FoldedContext) {
+      rowOrgLine = row.beforeStartLine;
+      rowModLine = row.afterStartLine;
     }
 
-    if (
+    // FoldedContext 需要检测范围（而不是单行）
+    if (row.type === DiffRowType.FoldedContext) {
+      const foldOrgEnd = row.beforeStartLine + row.foldedCount - 1;
+      const foldModEnd = row.afterStartLine + row.foldedCount - 1;
+      if (
+        (orgStart <= foldOrgEnd && orgEnd >= row.beforeStartLine) ||
+        (modStart <= foldModEnd && modEnd >= row.afterStartLine)
+      ) {
+        if (startRowIdx === -1) startRowIdx = i;
+        endRowIdx = i;
+      }
+    } else if (
       (rowOrgLine >= orgStart && rowOrgLine <= orgEnd) ||
       (rowModLine >= modStart && rowModLine <= modEnd)
     ) {
@@ -727,6 +741,11 @@ const handleStageHunk = async (change: IChangeRange) => {
           patchBody += "+" + row.afterData.content + "\n";
         } else {
           patchBody += " " + row.beforeData.content + "\n";
+        }
+      } else if (row.type === DiffRowType.FoldedContext) {
+        // 折叠块：将其中的每一行作为上下文行输出
+        for (const foldedRow of row.foldedRows) {
+          patchBody += " " + foldedRow.content + "\n";
         }
       }
     }
@@ -879,9 +898,22 @@ const handleUnstageHunk = async (change: IChangeRange) => {
     } else if (row.type === DiffRowType.Modified) {
       rowOrgLine = row.beforeData.lineNumber;
       rowModLine = row.afterData.lineNumber;
+    } else if (row.type === DiffRowType.FoldedContext) {
+      rowOrgLine = row.beforeStartLine;
+      rowModLine = row.afterStartLine;
     }
 
-    if (
+    if (row.type === DiffRowType.FoldedContext) {
+      const foldOrgEnd = row.beforeStartLine + row.foldedCount - 1;
+      const foldModEnd = row.afterStartLine + row.foldedCount - 1;
+      if (
+        (orgStart <= foldOrgEnd && orgEnd >= row.beforeStartLine) ||
+        (modStart <= foldModEnd && modEnd >= row.afterStartLine)
+      ) {
+        if (startRowIdx === -1) startRowIdx = i;
+        endRowIdx = i;
+      }
+    } else if (
       (rowOrgLine >= orgStart && rowOrgLine <= orgEnd) ||
       (rowModLine >= modStart && rowModLine <= modEnd)
     ) {
@@ -928,6 +960,10 @@ const handleUnstageHunk = async (change: IChangeRange) => {
           addPatchLine("+", row.beforeData.content, false, isLastDest);
         } else {
           addPatchLine(" ", row.afterData.content, isLastSource, false);
+        }
+      } else if (row.type === DiffRowType.FoldedContext) {
+        for (const foldedRow of row.foldedRows) {
+          addPatchLine(" ", foldedRow.content, false, false);
         }
       }
     }
@@ -1076,9 +1112,22 @@ const handleDiscardHunk = async (change: IChangeRange) => {
     } else if (row.type === DiffRowType.Modified) {
       rowOrgLine = row.beforeData.lineNumber;
       rowModLine = row.afterData.lineNumber;
+    } else if (row.type === DiffRowType.FoldedContext) {
+      rowOrgLine = row.beforeStartLine;
+      rowModLine = row.afterStartLine;
     }
 
-    if (
+    if (row.type === DiffRowType.FoldedContext) {
+      const foldOrgEnd = row.beforeStartLine + row.foldedCount - 1;
+      const foldModEnd = row.afterStartLine + row.foldedCount - 1;
+      if (
+        (orgStart <= foldOrgEnd && orgEnd >= row.beforeStartLine) ||
+        (modStart <= foldModEnd && modEnd >= row.afterStartLine)
+      ) {
+        if (startRowIdx === -1) startRowIdx = i;
+        endRowIdx = i;
+      }
+    } else if (
       (rowOrgLine >= orgStart && rowOrgLine <= orgEnd) ||
       (rowModLine >= modStart && rowModLine <= modEnd)
     ) {
@@ -1125,6 +1174,10 @@ const handleDiscardHunk = async (change: IChangeRange) => {
           addPatchLine("+", row.beforeData.content, false, isLastDest);
         } else {
           addPatchLine(" ", row.afterData.content, isLastSource, false);
+        }
+      } else if (row.type === DiffRowType.FoldedContext) {
+        for (const foldedRow of row.foldedRows) {
+          addPatchLine(" ", foldedRow.content, false, false);
         }
       }
     }
