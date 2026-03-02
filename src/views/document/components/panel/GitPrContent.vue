@@ -1175,6 +1175,15 @@ const handleMenuAction = async (
                     <ReviewCommentRenderer
                       v-if="group.event.body"
                       :content="group.event.body"
+                      :diff-hunk="group.event.diff_hunk"
+                      :start-line="
+                        (group.event as any).start_line ??
+                        (group.event as any).original_start_line
+                      "
+                      :end-line="
+                        (group.event as any).line ??
+                        (group.event as any).original_line
+                      "
                       class="text-sm"
                       @apply-suggestion="
                         handleApplySuggestion($event, group.event)
@@ -1658,8 +1667,19 @@ const handleMenuAction = async (
                               </div>
                             </div>
                             <div v-else class="px-3 pb-2">
-                              <MarkdownRenderer
+                              <ReviewCommentRenderer
                                 :content="thread.root.body || ''"
+                                :diff-hunk="thread.root.diff_hunk"
+                                :start-line="
+                                  thread.root.start_line ??
+                                  thread.root.original_start_line
+                                "
+                                :end-line="
+                                  thread.root.line ?? thread.root.original_line
+                                "
+                                @apply-suggestion="
+                                  handleApplySuggestion($event, thread.root)
+                                "
                               />
                             </div>
 
@@ -1762,10 +1782,28 @@ const handleMenuAction = async (
                                     </button>
                                   </div>
                                 </div>
-                                <MarkdownRenderer
+                                <ReviewCommentRenderer
                                   v-else
                                   :content="reply.body || ''"
-                                  class="text-sm"
+                                  :diff-hunk="
+                                    reply.diff_hunk || thread.root.diff_hunk
+                                  "
+                                  :start-line="
+                                    reply.start_line ??
+                                    reply.original_start_line ??
+                                    thread.root.start_line ??
+                                    thread.root.original_start_line
+                                  "
+                                  :end-line="
+                                    reply.line ??
+                                    reply.original_line ??
+                                    thread.root.line ??
+                                    thread.root.original_line
+                                  "
+                                  class="text-sm pb-2"
+                                  @apply-suggestion="
+                                    handleApplySuggestion($event, reply)
+                                  "
                                 />
                               </div>
                             </div>

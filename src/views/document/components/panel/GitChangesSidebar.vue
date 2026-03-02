@@ -428,7 +428,10 @@ onMounted(() => {
             gitStore.stagedFiles.map((f, i) => ({ ...f, id: f.path, index: i }))
           "
           :min-item-size="28"
-          class="h-[400px]"
+          :style="{
+            height: Math.min(gitStore.stagedFiles.length * 28, 300) + 'px',
+          }"
+          class="flex-shrink-0"
           key-field="id"
         >
           <template #default="{ item: file, index, active }">
@@ -515,7 +518,10 @@ onMounted(() => {
             }))
           "
           :min-item-size="28"
-          class="h-[400px]"
+          :style="{
+            height: Math.min(gitStore.unstagedFiles.length * 28, 300) + 'px',
+          }"
+          class="flex-shrink-0"
           key-field="id"
         >
           <template #default="{ item: file, index, active }">
