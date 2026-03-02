@@ -548,12 +548,65 @@ const cancelReply = () => {
 // 开始回复，自动引用原始内容
 const startReply = (commentId: number, originalBody: string) => {
   replyingCommentId.value = commentId;
+  // 去除 suggestion 块 (支持任意数量的反引号包裹)
+  const strippedBody = originalBody.replace(
+    /^ *(`{3,})suggestion\r?\n[\s\S]*?\r?\n *\1\r?\n?/gm,
+    "",
+  );
   // 自动引用原始内容
-  const quoted = originalBody
+  const quoted = strippedBody
+    .trim()
     .split("\n")
-    .map((line) => `> ${line}`)
+    .map((line) => (line.trim() ? `> ${line}` : ">"))
     .join("\n");
-  replyingContent.value = quoted + "\n\n";
+  replyingContent.value = quoted ? quoted + "\n\n" : "";
+};
+
+const insertSuggestionCode = (comment: any) => {
+  if (!comment.diff_hunk) return;
+
+  const diffHunk = comment.diff_hunk;
+  const lines = diffHunk.split("\n");
+  let startLine = comment.start_line ?? comment.original_start_line;
+  const endLine = comment.line ?? comment.original_line;
+
+  if (startLine === undefined || startLine === null) {
+    startLine = endLine;
+  }
+
+  let hunkStartLineMatch = diffHunk.match(/@@ -\d+,\d+ \+(\d+),\d+ @@/);
+  let currentRightLine = hunkStartLineMatch
+    ? parseInt(hunkStartLineMatch[1])
+    : 1;
+  const originLines: string[] = [];
+
+  for (const line of lines) {
+    if (line.startsWith("@@")) {
+      const match = line.match(/@@ -\d+,\d+ \+(\d+),\d+ @@/);
+      if (match) {
+        currentRightLine = parseInt(match[1]);
+      }
+      continue;
+    }
+
+    const isAdded = line.startsWith("+");
+    const isContext = line.startsWith(" ");
+
+    if (isAdded || isContext) {
+      if (currentRightLine >= startLine && currentRightLine <= endLine) {
+        originLines.push(line.substring(1));
+      }
+      currentRightLine++;
+    }
+  }
+
+  const suggestionCode = originLines.join("\n");
+  const suggestionBlock = "```suggestion\n" + suggestionCode + "\n```\n";
+  const suffix =
+    replyingContent.value.endsWith("\n\n") || replyingContent.value === ""
+      ? ""
+      : "\n\n";
+  replyingContent.value += suffix + suggestionBlock;
 };
 
 const sendReply = async (inReplyToId: number) => {
@@ -1823,30 +1876,53 @@ const handleMenuAction = async (
                                   @uploadImg="handleUploadImg"
                                 />
                                 <div
-                                  class="flex justify-end gap-2 p-2 bg-base-200/50"
+                                  class="flex justify-between items-center p-2 bg-base-200/50"
                                 >
-                                  <button
-                                    class="btn btn-xs btn-outline border-base-content/30"
-                                    @click="cancelReply"
-                                    :disabled="replyingSending"
-                                  >
-                                    取消
-                                  </button>
-                                  <button
-                                    class="btn btn-xs btn-primary"
-                                    @click="sendReply(thread.root.id)"
-                                    :disabled="
-                                      !replyingContent.trim() || replyingSending
-                                    "
-                                  >
-                                    <span
-                                      v-if="replyingSending"
-                                      class="loading loading-spinner loading-xs"
-                                    ></span>
-                                    {{
-                                      replyingSending ? "发送中..." : "发送回复"
-                                    }}
-                                  </button>
+                                  <div>
+                                    <button
+                                      v-if="
+                                        thread.root.path &&
+                                        (thread.root.line ||
+                                          thread.root.original_line)
+                                      "
+                                      class="btn btn-xs btn-ghost text-base-content/70 hover:text-primary min-h-0 h-7"
+                                      @click="insertSuggestionCode(thread.root)"
+                                      title="插入代码建议"
+                                    >
+                                      <BaseIcon
+                                        icon="ph--lightbulb"
+                                        class="w-3.5 h-3.5 mr-1"
+                                      />
+                                      代码建议
+                                    </button>
+                                  </div>
+                                  <div class="flex justify-end gap-2">
+                                    <button
+                                      class="btn btn-xs btn-outline border-base-content/30"
+                                      @click="cancelReply"
+                                      :disabled="replyingSending"
+                                    >
+                                      取消
+                                    </button>
+                                    <button
+                                      class="btn btn-xs btn-primary"
+                                      @click="sendReply(thread.root.id)"
+                                      :disabled="
+                                        !replyingContent.trim() ||
+                                        replyingSending
+                                      "
+                                    >
+                                      <span
+                                        v-if="replyingSending"
+                                        class="loading loading-spinner loading-xs"
+                                      ></span>
+                                      {{
+                                        replyingSending
+                                          ? "发送中..."
+                                          : "发送回复"
+                                      }}
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
                               <div

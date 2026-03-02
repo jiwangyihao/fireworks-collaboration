@@ -23,13 +23,17 @@ const parsedContent = computed(() => {
   let remainingText = props.content || "";
 
   while (true) {
-    const sugStart = remainingText.indexOf("```suggestion");
-    if (sugStart === -1) {
+    const match = remainingText.match(/(`{3,})suggestion\r?\n/);
+    if (!match || match.index === undefined) {
       if (remainingText.trim()) {
         blocks.push({ type: "markdown", content: remainingText });
       }
       break;
     }
+
+    const sugStart = match.index;
+    const backticks = match[1];
+    const matchLength = match[0].length;
 
     // Push preceding markdown if exists
     const beforeSug = remainingText.slice(0, sugStart);
@@ -37,51 +41,23 @@ const parsedContent = computed(() => {
       blocks.push({ type: "markdown", content: beforeSug });
     }
 
-    // Find the end of the "```suggestion\n" line
-    let contentStart = remainingText.indexOf("\n", sugStart);
-    if (contentStart === -1)
-      contentStart = sugStart + 13; // fallback
-    else contentStart += 1;
+    remainingText = remainingText.slice(sugStart + matchLength);
 
-    remainingText = remainingText.slice(contentStart);
+    // Now find the closing backticks matching the EXACT length inside the remaining text, placed properly at start of line or with spaces
+    const closePattern = new RegExp(`\\n *${backticks}(?!\\\`)`);
+    const closeMatch = remainingText.match(closePattern);
 
-    // Now find the closing ```
-    // But since the suggestion itself might contain ```, we need to find the LAST ``` in the text, or the NEXT ``` that sits on its own line.
-    // GitHub typically puts ``` on a new line at the end.
-    let closeIndex = remainingText.indexOf("\n```");
-
-    // If we have multiple \n``` we want to be careful. But GitHub's syntax is usually:
-    // ```suggestion
-    // ...
-    // ```
-    // If the suggestion code itself uses ```, it's enclosed inside.
-    // The safest is to look for the last \n``` in the string that closes the block.
-    // Or, we can just search backwards from the end if there's only one block.
-    // Because we're in a loop, let's find the closing backticks.
-    // Usually it's \n``` exactly at the end.
-    let possibleClose = remainingText.indexOf("\n```");
-    let actualClose = possibleClose;
-
-    // As a simple heuristic for nested backticks (since GitHub doesn't really nest them perfectly):
-    // Let's just find the last \n``` in this snippet before the next ```suggestion (if any)
-    const nextSug = remainingText.indexOf("```suggestion");
-    if (nextSug !== -1) {
-      // Find the last \n``` before the next suggestion
-      actualClose = remainingText.lastIndexOf("\n```", nextSug);
-    } else {
-      // Just find the absolute last \n```
-      actualClose = remainingText.lastIndexOf("\n```");
-    }
-
-    if (actualClose !== -1) {
+    if (closeMatch && closeMatch.index !== undefined) {
       blocks.push({
         type: "suggestion",
-        content: remainingText.slice(0, actualClose).trim(),
+        content: remainingText.slice(0, closeMatch.index).trim(),
       });
-      // Skip \n```
-      remainingText = remainingText.slice(actualClose + 4);
+      // Skip the closing backticks
+      remainingText = remainingText.slice(
+        closeMatch.index + closeMatch[0].length,
+      );
     } else {
-      // Fallback
+      // Fallback if no closing found
       blocks.push({
         type: "suggestion",
         content: remainingText.trim(),
@@ -188,7 +164,7 @@ const getSuggestionPatch = (suggestionCode: string) => {
             >
           </div>
           <button
-            class="btn btn-xs btn-outline btn-info min-h-0 h-6 leading-none px-2 text-[10px]"
+            class="btn btn-xs btn-outline btn-info min-h-0 h-6 leading-none px-2 text-[10px] hover:!text-white"
             @click="applySuggestion(block.content)"
           >
             应用建议
