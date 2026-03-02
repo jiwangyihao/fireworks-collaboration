@@ -1,28 +1,11 @@
 <script setup lang="ts">
-import { shallowRef } from "vue";
+import { shallowRef, provide } from "vue";
 import { MdEditor as MdEditorV3, NormalToolbar } from "md-editor-v3";
 import "md-editor-v3/lib/style.css";
 import BaseIcon from "@/components/ui/BaseIcon.vue";
 // 处理外部链接
 import { useExternalLink } from "@/composables/useExternalLink";
-
-import { config } from "md-editor-v3";
-
-config({
-  markdownItConfig(mdit) {
-    const defaultRender =
-      mdit.renderer.rules.fence ||
-      function (tokens, idx, options, env, self) {
-        return self.renderToken(tokens, idx, options);
-      };
-    mdit.renderer.rules.fence = function (tokens, idx, options, env, self) {
-      if (tokens[idx].info === "suggestion") {
-        tokens[idx].info = "diff";
-      }
-      return defaultRender(tokens, idx, options, env, self);
-    };
-  },
-});
+import CustomMdPreview from "./CustomMdPreview.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +17,7 @@ const props = withDefaults(
     aiLoading?: boolean;
     aiStatus?: string;
     enableSuggestion?: boolean;
+    suggestionOriginalText?: string;
     toolbars?: any[];
     preview?: boolean;
     footers?: any[];
@@ -58,6 +42,8 @@ const emit = defineEmits<{
   "ai-generate": [];
   "insert-suggestion": [];
 }>();
+
+provide("suggestionOriginalText", () => props.suggestionOriginalText);
 
 // 编辑器实例引用
 const editorRef = shallowRef<InstanceType<typeof MdEditorV3> | null>(null);
@@ -211,6 +197,7 @@ const { handleLinkClick } = useExternalLink();
       language="zh-CN"
       :no-img-zoom-in="true"
       :show-code-row-number="true"
+      :preview-component="CustomMdPreview"
       @change="handleChange"
       @on-upload-img="handleUploadImg"
       @on-drop="handleDrop"
@@ -247,11 +234,11 @@ const { handleLinkClick } = useExternalLink();
 
         <NormalToolbar
           v-if="enableSuggestion"
-          title="插入代码建议"
+          title="插入建议修改"
           @click="emit('insert-suggestion')"
         >
           <template #trigger>
-            <BaseIcon icon="ph--file-code" size="sm" class="p-1" />
+            <BaseIcon icon="ph--lightbulb" class="md-editor-icon" />
           </template>
         </NormalToolbar>
       </template>

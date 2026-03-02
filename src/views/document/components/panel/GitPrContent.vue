@@ -3,7 +3,7 @@
  * GitPrContent.vue
  * E3.5: PR Tab 主内容区 - 支持多模式
  */
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, type Ref } from "vue";
 import { useGitStore } from "@/stores/git";
 import { useProjectStore } from "@/stores/project";
 import { useToastStore } from "@/stores/toast";
@@ -562,11 +562,11 @@ const startReply = (commentId: number, originalBody: string) => {
   replyingContent.value = quoted ? quoted + "\n\n" : "";
 };
 
-const insertSuggestionCode = (comment: any) => {
-  if (!comment.diff_hunk) return;
+const extractOriginalCodeFromComment = (comment: any): string | null => {
+  if (!comment || !comment.diff_hunk) return null;
 
   const diffHunk = comment.diff_hunk;
-  const lines = diffHunk.split("\n");
+  const lines = diffHunk.replace(/\r\n/g, "\n").split("\n");
   let startLine = comment.start_line ?? comment.original_start_line;
   const endLine = comment.line ?? comment.original_line;
 
@@ -600,7 +600,12 @@ const insertSuggestionCode = (comment: any) => {
     }
   }
 
-  const suggestionCode = originLines.join("\n");
+  return originLines.join("\n");
+};
+
+const buildSuggestionBlock = (comment: any): string | null => {
+  const suggestionCode = extractOriginalCodeFromComment(comment);
+  if (!suggestionCode) return null;
 
   let maxBackticks = 2;
   const regex = /`{3,}/g;
@@ -611,14 +616,59 @@ const insertSuggestionCode = (comment: any) => {
     }
   }
   const backticks = "`".repeat(Math.max(3, maxBackticks + 1));
+  return `${backticks}suggestion\n` + suggestionCode + `\n${backticks}\n`;
+};
 
-  const suggestionBlock =
+// 向指定的 ref 插入建议块
+const insertSuggestionTo = (comment: any, target: Ref<string>) => {
+  const block = buildSuggestionBlock(comment);
+  if (!block) return;
+  const suffix =
+    target.value.endsWith("\n\n") || target.value === "" ? "" : "\n\n";
+  target.value += suffix + block;
+};
+
+// 向回复编辑器插入建议块（保留原有调用兼容）
+const insertSuggestionCode = (comment: any) => {
+  insertSuggestionTo(comment, replyingContent);
+};
+
+// 向编辑评论编辑器插入建议块
+const insertEditSuggestionCode = (comment: any) => {
+  insertSuggestionTo(comment, editingContent);
+};
+
+const fileCommentOriginalCode = computed(() => {
+  if (!diffCommentLines.value || !prFileModified.value) return null;
+  const lines = prFileModified.value.replace(/\r\n/g, "\n").split("\n");
+  const startLine = diffCommentLines.value.startLine;
+  const endLine = diffCommentLines.value.endLine;
+  const originLines = lines.slice(startLine - 1, endLine);
+  return originLines.join("\n");
+});
+
+// 向文件评论编辑器插入建议块
+const insertFileCommentSuggestion = () => {
+  if (!diffCommentLines.value || !prFileModified.value) return;
+  const suggestionCode = fileCommentOriginalCode.value;
+  if (!suggestionCode) return;
+
+  let maxBackticks = 2;
+  const regex = /`{3,}/g;
+  let match;
+  while ((match = regex.exec(suggestionCode)) !== null) {
+    if (match[0].length > maxBackticks) {
+      maxBackticks = match[0].length;
+    }
+  }
+  const backticks = "`".repeat(Math.max(3, maxBackticks + 1));
+  const block =
     `${backticks}suggestion\n` + suggestionCode + `\n${backticks}\n`;
   const suffix =
-    replyingContent.value.endsWith("\n\n") || replyingContent.value === ""
+    fileComment.value.endsWith("\n\n") || fileComment.value === ""
       ? ""
       : "\n\n";
-  replyingContent.value += suffix + suggestionBlock;
+  fileComment.value += suffix + block;
 };
 
 const sendReply = async (inReplyToId: number) => {
@@ -1382,6 +1432,9 @@ const handleMenuAction = async (
                         placeholder="输入回复内容..."
                         class="min-h-[80px] border-b border-base-200"
                         @uploadImg="handleUploadImg"
+                        :suggestion-original-text="
+                          extractOriginalCodeFromComment(group.event) || ''
+                        "
                       />
                       <div class="flex justify-end gap-2 p-2 bg-base-200/50">
                         <button
@@ -1713,8 +1766,22 @@ const handleMenuAction = async (
                             >
                               <MdEditor
                                 v-model="editingContent"
-                                placeholder="Edit comment..."
+                                placeholder="编辑评论..."
                                 class="min-h-[100px] mb-2"
+                                :enable-suggestion="
+                                  !!(
+                                    thread.root.path &&
+                                    (thread.root.line ||
+                                      thread.root.original_line)
+                                  )
+                                "
+                                :suggestion-original-text="
+                                  extractOriginalCodeFromComment(thread.root) ||
+                                  ''
+                                "
+                                @insert-suggestion="
+                                  insertEditSuggestionCode(thread.root)
+                                "
                               />
                               <div
                                 class="flex justify-end gap-2 p-2 bg-base-200/50"
@@ -1828,9 +1895,19 @@ const handleMenuAction = async (
                                 >
                                   <MdEditor
                                     v-model="editingContent"
-                                    placeholder="Edit reply..."
+                                    placeholder="编辑回复..."
                                     class="min-h-[80px] border-b border-base-200"
                                     @uploadImg="handleUploadImg"
+                                    :enable-suggestion="
+                                      !!(
+                                        thread.root.path &&
+                                        (thread.root.line ||
+                                          thread.root.original_line)
+                                      )
+                                    "
+                                    @insert-suggestion="
+                                      insertEditSuggestionCode(thread.root)
+                                    "
                                   />
                                   <div
                                     class="flex justify-end gap-2 p-2 bg-base-200/50"
@@ -1895,6 +1972,11 @@ const handleMenuAction = async (
                                       (thread.root.line ||
                                         thread.root.original_line)
                                     )
+                                  "
+                                  :suggestion-original-text="
+                                    extractOriginalCodeFromComment(
+                                      thread.root,
+                                    ) || ''
                                   "
                                   @insert-suggestion="
                                     insertSuggestionCode(thread.root)
@@ -2106,7 +2188,7 @@ const handleMenuAction = async (
             <MdEditor
               v-model="fileComment"
               language="zh-CN"
-              :preview="false"
+              :preview="true"
               :toolbars="[
                 'bold',
                 'italic',
@@ -2125,6 +2207,9 @@ const handleMenuAction = async (
               :footers="[]"
               noUploadImg
               class="h-64 mb-2"
+              :enable-suggestion="!!diffCommentLines"
+              :suggestion-original-text="fileCommentOriginalCode || ''"
+              @insert-suggestion="insertFileCommentSuggestion"
             />
             <div class="flex items-center justify-between">
               <!-- Title Info (Left) -->

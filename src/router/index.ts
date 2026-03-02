@@ -78,6 +78,11 @@ const router = createRouter({
       component: () => import("@/views/developer-tools/DiffViewerDebug.vue"),
     },
     {
+      path: "/debug-md-editor",
+      name: "debugMdEditor",
+      component: () => import("@/views/DebugMdEditor.vue"),
+    },
+    {
       path: "/document/:worktreePath(.*)",
       name: "document",
       component: () => import("@/views/DocumentView.vue"),

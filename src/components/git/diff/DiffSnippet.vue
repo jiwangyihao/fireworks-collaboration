@@ -288,7 +288,8 @@ const parsedLines = computed(() => {
 }
 
 /* Prevent pre/code from messing up layout */
-.snippet-content pre {
+.snippet-content pre,
+.snippet-content code {
   margin: 0 !important;
   padding: 0 !important;
   font-family: inherit !important;
@@ -300,5 +301,6 @@ const parsedLines = computed(() => {
   border: none !important;
   border-radius: 0 !important;
   color: inherit !important;
+  box-shadow: none !important;
 }
 </style>
