@@ -6,6 +6,24 @@ import BaseIcon from "@/components/ui/BaseIcon.vue";
 // 处理外部链接
 import { useExternalLink } from "@/composables/useExternalLink";
 
+import { config } from "md-editor-v3";
+
+config({
+  markdownItConfig(mdit) {
+    const defaultRender =
+      mdit.renderer.rules.fence ||
+      function (tokens, idx, options, env, self) {
+        return self.renderToken(tokens, idx, options);
+      };
+    mdit.renderer.rules.fence = function (tokens, idx, options, env, self) {
+      if (tokens[idx].info === "suggestion") {
+        tokens[idx].info = "diff";
+      }
+      return defaultRender(tokens, idx, options, env, self);
+    };
+  },
+});
+
 const props = withDefaults(
   defineProps<{
     modelValue: string;
@@ -15,6 +33,11 @@ const props = withDefaults(
     enableAi?: boolean;
     aiLoading?: boolean;
     aiStatus?: string;
+    enableSuggestion?: boolean;
+    toolbars?: any[];
+    preview?: boolean;
+    footers?: any[];
+    noUploadImg?: boolean;
   }>(),
   {
     placeholder: "添加描述...",
@@ -23,6 +46,9 @@ const props = withDefaults(
     enableAi: false,
     aiLoading: false,
     aiStatus: "",
+    enableSuggestion: false,
+    preview: true,
+    noUploadImg: false,
   },
 );
 
@@ -30,6 +56,7 @@ const emit = defineEmits<{
   "update:modelValue": [value: string];
   uploadImg: [files: File[], callback: (urls: string[]) => void];
   "ai-generate": [];
+  "insert-suggestion": [];
 }>();
 
 // 编辑器实例引用
@@ -39,28 +66,47 @@ const editorRef = shallowRef<InstanceType<typeof MdEditorV3> | null>(null);
 const fileInputRef = shallowRef<HTMLInputElement | null>(null);
 
 // GitHub 风格工具栏配置
-const toolbars = [
-  "revoke",
-  "next",
-  "bold",
-  "italic",
-  "strikeThrough",
-  "title",
-  "-",
-  "quote",
-  "unorderedList",
-  "orderedList",
-  "task",
-  "codeRow",
-  "code",
-  "-",
-  "link",
-  "image",
-  0, // 自定义工具栏：上传附件
-  "-",
-  "preview",
-  1, // 自定义工具栏：AI 生成
-] as any[];
+import { computed } from "vue";
+const toolbars = computed(() => {
+  const t = props.toolbars
+    ? [...props.toolbars]
+    : [
+        "revoke",
+        "next",
+        "bold",
+        "italic",
+        "strikeThrough",
+        "title",
+        "-",
+        "quote",
+        "unorderedList",
+        "orderedList",
+        "task",
+        "codeRow",
+        "code",
+        "-",
+        "link",
+        "image",
+        0,
+        "-",
+        "preview",
+      ];
+
+  if (props.enableSuggestion && !t.includes(2)) {
+    const codeIdx = t.indexOf("code");
+    if (codeIdx !== -1) {
+      t.splice(codeIdx + 1, 0, 2);
+    } else {
+      t.push(2);
+    }
+  }
+
+  if (props.enableAi && !t.includes(1)) {
+    t.push(1);
+  }
+
+  return t;
+});
 
 const handleChange = (value: string) => {
   emit("update:modelValue", value);
@@ -159,6 +205,9 @@ const { handleLinkClick } = useExternalLink();
       :preview-theme="previewTheme"
       :editor-id="editorId"
       :toolbars="toolbars"
+      :preview="preview"
+      :footers="footers"
+      :no-upload-img="noUploadImg"
       language="zh-CN"
       :no-img-zoom-in="true"
       :show-code-row-number="true"
@@ -195,6 +244,16 @@ const { handleLinkClick } = useExternalLink();
             </span>
           </button>
         </div>
+
+        <NormalToolbar
+          v-if="enableSuggestion"
+          title="插入代码建议"
+          @click="emit('insert-suggestion')"
+        >
+          <template #trigger>
+            <BaseIcon icon="ph--file-code" size="sm" class="p-1" />
+          </template>
+        </NormalToolbar>
       </template>
     </MdEditorV3>
     <input

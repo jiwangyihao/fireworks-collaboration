@@ -601,7 +601,19 @@ const insertSuggestionCode = (comment: any) => {
   }
 
   const suggestionCode = originLines.join("\n");
-  const suggestionBlock = "```suggestion\n" + suggestionCode + "\n```\n";
+
+  let maxBackticks = 2;
+  const regex = /`{3,}/g;
+  let match;
+  while ((match = regex.exec(suggestionCode)) !== null) {
+    if (match[0].length > maxBackticks) {
+      maxBackticks = match[0].length;
+    }
+  }
+  const backticks = "`".repeat(Math.max(3, maxBackticks + 1));
+
+  const suggestionBlock =
+    `${backticks}suggestion\n` + suggestionCode + `\n${backticks}\n`;
   const suffix =
     replyingContent.value.endsWith("\n\n") || replyingContent.value === ""
       ? ""
@@ -1704,18 +1716,21 @@ const handleMenuAction = async (
                                 placeholder="Edit comment..."
                                 class="min-h-[100px] mb-2"
                               />
-                              <div class="flex justify-end gap-2">
+                              <div
+                                class="flex justify-end gap-2 p-2 bg-base-200/50"
+                              >
                                 <button
-                                  class="btn btn-sm btn-ghost"
+                                  class="btn btn-xs btn-outline border-base-content/30"
                                   @click="cancelEdit"
                                 >
-                                  Cancel
+                                  取消
                                 </button>
                                 <button
-                                  class="btn btn-sm btn-primary"
+                                  class="btn btn-xs btn-primary"
                                   @click="saveEdit"
+                                  :disabled="!editingContent.trim()"
                                 >
-                                  Save
+                                  更新评论
                                 </button>
                               </div>
                             </div>
@@ -1874,55 +1889,42 @@ const handleMenuAction = async (
                                   placeholder="输入回复内容..."
                                   class="min-h-[80px] border-b border-base-200"
                                   @uploadImg="handleUploadImg"
+                                  :enable-suggestion="
+                                    !!(
+                                      thread.root.path &&
+                                      (thread.root.line ||
+                                        thread.root.original_line)
+                                    )
+                                  "
+                                  @insert-suggestion="
+                                    insertSuggestionCode(thread.root)
+                                  "
                                 />
                                 <div
-                                  class="flex justify-between items-center p-2 bg-base-200/50"
+                                  class="flex justify-end gap-2 p-2 bg-base-200/50"
                                 >
-                                  <div>
-                                    <button
-                                      v-if="
-                                        thread.root.path &&
-                                        (thread.root.line ||
-                                          thread.root.original_line)
-                                      "
-                                      class="btn btn-xs btn-ghost text-base-content/70 hover:text-primary min-h-0 h-7"
-                                      @click="insertSuggestionCode(thread.root)"
-                                      title="插入代码建议"
-                                    >
-                                      <BaseIcon
-                                        icon="ph--lightbulb"
-                                        class="w-3.5 h-3.5 mr-1"
-                                      />
-                                      代码建议
-                                    </button>
-                                  </div>
-                                  <div class="flex justify-end gap-2">
-                                    <button
-                                      class="btn btn-xs btn-outline border-base-content/30"
-                                      @click="cancelReply"
-                                      :disabled="replyingSending"
-                                    >
-                                      取消
-                                    </button>
-                                    <button
-                                      class="btn btn-xs btn-primary"
-                                      @click="sendReply(thread.root.id)"
-                                      :disabled="
-                                        !replyingContent.trim() ||
-                                        replyingSending
-                                      "
-                                    >
-                                      <span
-                                        v-if="replyingSending"
-                                        class="loading loading-spinner loading-xs"
-                                      ></span>
-                                      {{
-                                        replyingSending
-                                          ? "发送中..."
-                                          : "发送回复"
-                                      }}
-                                    </button>
-                                  </div>
+                                  <button
+                                    class="btn btn-xs btn-outline border-base-content/30"
+                                    @click="cancelReply"
+                                    :disabled="replyingSending"
+                                  >
+                                    取消
+                                  </button>
+                                  <button
+                                    class="btn btn-xs btn-primary"
+                                    @click="sendReply(thread.root.id)"
+                                    :disabled="
+                                      !replyingContent.trim() || replyingSending
+                                    "
+                                  >
+                                    <span
+                                      v-if="replyingSending"
+                                      class="loading loading-spinner loading-xs"
+                                    ></span>
+                                    {{
+                                      replyingSending ? "发送中..." : "发送回复"
+                                    }}
+                                  </button>
                                 </div>
                               </div>
                               <div
@@ -1944,16 +1946,16 @@ const handleMenuAction = async (
                             </div>
                           </div>
                         </div>
-                        <!-- Default -->
-                        <div v-else class="flex items-center gap-1">
-                          <span class="font-semibold">{{
-                            event.actor?.login
-                          }}</span>
-                          <span>{{ event.event.replace("_", " ") }}</span>
-                          <span class="text-xs text-base-content/50 ml-1">{{
-                            new Date(event.created_at).toLocaleString()
-                          }}</span>
-                        </div>
+                      </div>
+                      <!-- Default -->
+                      <div v-else class="flex items-center gap-1">
+                        <span class="font-semibold">{{
+                          event.actor?.login
+                        }}</span>
+                        <span>{{ event.event.replace("_", " ") }}</span>
+                        <span class="text-xs text-base-content/50 ml-1">{{
+                          new Date(event.created_at).toLocaleString()
+                        }}</span>
                       </div>
                     </div>
                   </div>
