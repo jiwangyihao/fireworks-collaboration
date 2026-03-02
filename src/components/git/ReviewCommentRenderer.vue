@@ -182,9 +182,9 @@ const getSuggestionPatch = (suggestionCode: string) => {
             class="text-[11px] font-semibold flex items-center gap-1.5 text-info"
           >
             <BaseIcon icon="ph--lightbulb" class="w-3.5 h-3.5" />
-            建议的代码变更
+            建议的变更
             <span class="text-[10px] font-normal opacity-80"
-              >( 左侧为当前 PR 已提交版本，右侧为建议版本 )</span
+              >( 当前 PR 已提交版本 vs 建议修改版本 )</span
             >
           </div>
           <button
