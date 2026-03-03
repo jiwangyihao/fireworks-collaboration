@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { diffChars } from "diff";
 
 const props = defineProps<{
   diffHunk: string;
@@ -56,6 +57,9 @@ const parsedLines = computed(() => {
         oldLine: oldLineNum++,
         newLine: newLineNum++,
       });
+    } else if (line === "\\ No newline at end of file") {
+      // Ignore the indicator since it's just visual clutter for snippets
+      continue;
     } else {
       // Fallback for empty or unexpected lines
       result.push({
@@ -122,46 +126,89 @@ const parsedLines = computed(() => {
       }
 
       let sliceStart = startIdx;
-      let contextCountStart = 0;
-      // Look upwards for up to 4 context lines
-      while (sliceStart > 0 && contextCountStart < 4) {
-        sliceStart--;
-        if (result[sliceStart].type === "hunk") {
-          sliceStart++; // Exclude the hunk header
-          break;
-        }
-        contextCountStart++;
-      }
-
       let sliceEnd = endIdx;
-      let contextCountEnd = 0;
-      // Look downwards for up to 4 context lines
-      while (sliceEnd < result.length - 1 && contextCountEnd < 4) {
-        sliceEnd++;
-        if (result[sliceEnd].type === "hunk") {
-          sliceEnd--;
-          break;
-        }
-        contextCountEnd++;
-      }
 
       const sliced = result.slice(sliceStart, sliceEnd + 1);
-      // Ensure the hunk header is always included if present
-      if (
-        sliced.length > 0 &&
-        sliced[0].type !== "hunk" &&
-        result.length > 0 &&
-        result[0].type === "hunk"
-      ) {
-        sliced.unshift(result[0]);
-      }
 
+      applyWordDiffs(sliced);
       return sliced;
     }
   }
 
+  applyWordDiffs(result);
   return result;
 });
+
+function applyWordDiffs(lines: any[]) {
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].type === "hunk" || lines[i].type === "context") {
+      i++;
+      continue;
+    }
+    const startDel = i;
+    while (i < lines.length && lines[i].type === "deleted") i++;
+    const endDel = i;
+
+    const startAdd = i;
+    while (i < lines.length && lines[i].type === "added") i++;
+    const endAdd = i;
+
+    if (endDel > startDel && endAdd > startAdd) {
+      const delLines = lines.slice(startDel, endDel);
+      const addLines = lines.slice(startAdd, endAdd);
+
+      const delText = delLines.map((l) => l.content).join("\n") + "\n";
+      const addText = addLines.map((l) => l.content).join("\n") + "\n";
+
+      const changes = diffChars(delText, addText);
+
+      distributeChanges(delLines, changes, false);
+      distributeChanges(addLines, changes, true);
+    } else {
+      if (endDel === startDel && endAdd === startAdd) {
+        i++;
+      }
+    }
+  }
+}
+
+function distributeChanges(lines: any[], changes: any[], isAdd: boolean) {
+  let lineIdx = 0;
+  let currentLine = lines[lineIdx];
+  if (!currentLine) return;
+  currentLine.segments = [];
+
+  for (const change of changes) {
+    if (isAdd && change.removed) continue;
+    if (!isAdd && change.added) continue;
+
+    let textLeft = change.value;
+    while (textLeft.length > 0 && lineIdx < lines.length) {
+      currentLine = lines[lineIdx];
+      if (!currentLine.segments) currentLine.segments = [];
+
+      const nlIdx = textLeft.indexOf("\n");
+      if (nlIdx === -1) {
+        if (textLeft.length > 0)
+          currentLine.segments.push({
+            text: textLeft,
+            highlight: !!(isAdd ? change.added : change.removed),
+          });
+        break;
+      } else {
+        const textBeforeNl = textLeft.substring(0, nlIdx);
+        if (textBeforeNl.length > 0)
+          currentLine.segments.push({
+            text: textBeforeNl,
+            highlight: !!(isAdd ? change.added : change.removed),
+          });
+        lineIdx++;
+        textLeft = textLeft.substring(nlIdx + 1);
+      }
+    }
+  }
+}
 </script>
 
 <template>
@@ -199,7 +246,14 @@ const parsedLines = computed(() => {
         <div
           class="snippet-content py-[1px] whitespace-pre-wrap break-all flex-1"
         >
-          <pre><code>{{ line.content || " " }}</code></pre>
+          <pre><code v-if="line.segments && line.segments.length"><span
+                v-for="(seg, sIdx) in line.segments"
+                :key="sIdx"
+                :class="{
+                  'snippet-word-deleted': seg.highlight && line.type === 'deleted',
+                  'snippet-word-added': seg.highlight && line.type === 'added',
+                }"
+              >{{ seg.text }}</span></code><code v-else>{{ line.content || " " }}</code></pre>
         </div>
       </template>
 
@@ -227,6 +281,24 @@ const parsedLines = computed(() => {
   background-color: var(--diff-bg, #ffffff);
   color: var(--diff-text, #1f2328);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+:global(html[data-theme="dark"]) .diff-snippet {
+  --diff-bg: #0d1117;
+  --diff-text: #e6edf3;
+  --diff-border: #30363d;
+  --diff-hunk-bg: #161b22;
+  --diff-hunk-gutter-bg: rgba(56, 139, 253, 0.15);
+  --diff-hunk-text: #7d8590;
+  --diff-gutter-bg: #0d1117;
+  --diff-gutter-color: #6e7681;
+  --diff-context-bg: #0d1117;
+  --diff-added-bg: rgba(46, 160, 67, 0.15);
+  --diff-added-gutter-bg: rgba(46, 160, 67, 0.25);
+  --diff-added-word-bg: rgba(46, 160, 67, 0.4);
+  --diff-deleted-bg: rgba(248, 81, 73, 0.1);
+  --diff-deleted-gutter-bg: rgba(248, 81, 73, 0.2);
+  --diff-deleted-word-bg: rgba(248, 81, 73, 0.4);
 }
 
 .snippet-row {
@@ -264,6 +336,9 @@ const parsedLines = computed(() => {
 .snippet-gutter-added {
   background-color: var(--diff-added-gutter-bg, #ccffd8);
 }
+.snippet-word-added {
+  background-color: var(--diff-added-word-bg, #abf2bc);
+}
 
 /* Deleted */
 .snippet-row-deleted {
@@ -271,6 +346,9 @@ const parsedLines = computed(() => {
 }
 .snippet-gutter-deleted {
   background-color: var(--diff-deleted-gutter-bg, #ffd7d5);
+}
+.snippet-word-deleted {
+  background-color: var(--diff-deleted-word-bg, #ffb1b2);
 }
 
 /* Gutter Base */

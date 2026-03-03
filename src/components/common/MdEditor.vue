@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { shallowRef, provide } from "vue";
+import {
+  ref,
+  watch,
+  shallowRef,
+  computed,
+  provide,
+  onMounted,
+  toRef,
+} from "vue";
 import { MdEditor as MdEditorV3, NormalToolbar } from "md-editor-v3";
 import "md-editor-v3/lib/style.css";
 import BaseIcon from "@/components/ui/BaseIcon.vue";
@@ -18,6 +26,7 @@ const props = withDefaults(
     aiStatus?: string;
     enableSuggestion?: boolean;
     suggestionOriginalText?: string;
+    suggestionStartLine?: number;
     toolbars?: any[];
     preview?: boolean;
     footers?: any[];
@@ -43,7 +52,8 @@ const emit = defineEmits<{
   "insert-suggestion": [];
 }>();
 
-provide("suggestionOriginalText", () => props.suggestionOriginalText);
+provide("suggestionOriginalText", toRef(props, "suggestionOriginalText"));
+provide("suggestionStartLine", toRef(props, "suggestionStartLine"));
 
 // 编辑器实例引用
 const editorRef = shallowRef<InstanceType<typeof MdEditorV3> | null>(null);
@@ -52,7 +62,6 @@ const editorRef = shallowRef<InstanceType<typeof MdEditorV3> | null>(null);
 const fileInputRef = shallowRef<HTMLInputElement | null>(null);
 
 // GitHub 风格工具栏配置
-import { computed } from "vue";
 const toolbars = computed(() => {
   const t = props.toolbars
     ? [...props.toolbars]
@@ -238,7 +247,7 @@ const { handleLinkClick } = useExternalLink();
           @click="emit('insert-suggestion')"
         >
           <template #trigger>
-            <BaseIcon icon="ph--lightbulb" class="md-editor-icon" />
+            <BaseIcon icon="lucide--file-diff" size="sm" class="p-1" />
           </template>
         </NormalToolbar>
       </template>

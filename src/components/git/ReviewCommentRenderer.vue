@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { createPatch } from "diff";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer.vue";
 import DiffSnippet from "@/components/git/diff/DiffSnippet.vue";
+import { createTwoFilesPatch } from "diff";
 import BaseIcon from "@/components/ui/BaseIcon.vue";
 
 const props = defineProps<{
@@ -111,23 +111,32 @@ const originalCode = computed(() => {
 });
 
 const getSuggestionPatch = (suggestionCode: string) => {
-  const orig = originalCode.value;
+  const orig = originalCode.value
+    ? originalCode.value.replace(/\r\n/g, "\n")
+    : "";
+  const sugg = suggestionCode ? suggestionCode.replace(/\r\n/g, "\n") : "";
   if (!orig || props.endLine === undefined) return null;
 
-  const patch = createPatch("file", orig + "\n", suggestionCode + "\n");
+  const patch = createTwoFilesPatch(
+    "file",
+    "file",
+    orig + "\n",
+    sugg + "\n",
+    "",
+    "",
+    { context: 9999 },
+  );
   const hunkIndex = patch.indexOf("@@");
 
   if (hunkIndex !== -1) {
     let hunk = patch.substring(hunkIndex);
-    const start = props.startLine ?? props.endLine;
+    const start = props.startLine ?? props.endLine ?? 1;
     hunk = hunk.replace(
       /@@ -(\d+),?(\d*) \+(\d+),?(\d*) @@/,
       (match, oL, oC, nL, nC) => {
-        const newOldLine = start + parseInt(oL, 10) - 1;
-        const newNewLine = start + parseInt(nL, 10) - 1;
-        const ocStr = oC ? `,${oC}` : ",1";
-        const ncStr = nC ? `,${nC}` : ",1";
-        return `@@ -${newOldLine}${ocStr} +${newNewLine}${ncStr} @@`;
+        const nOC = oC ? `,${oC}` : ",1";
+        const nNC = nC ? `,${nC}` : ",1";
+        return `@@ -${start}${nOC} +${start}${nNC} @@`;
       },
     );
     return hunk;
@@ -157,7 +166,7 @@ const getSuggestionPatch = (suggestionCode: string) => {
           <div
             class="text-[11px] font-semibold flex items-center gap-1.5 text-info"
           >
-            <BaseIcon icon="ph--lightbulb" class="w-3.5 h-3.5" />
+            <BaseIcon icon="ph--git-diff" class="w-3.5 h-3.5" />
             建议的变更
             <span class="text-[10px] font-normal opacity-80"
               >( 当前 PR 已提交版本 vs 建议修改版本 )</span

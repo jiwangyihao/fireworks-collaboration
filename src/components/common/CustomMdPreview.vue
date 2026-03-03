@@ -6,6 +6,7 @@ import {
   createVNode,
   render as vueRender,
   inject,
+  Ref,
 } from "vue";
 import ReviewSuggestionBlock from "./ReviewSuggestionBlock.vue";
 
@@ -15,9 +16,8 @@ const props = defineProps<{
   className?: string;
 }>();
 
-const getOriginalText = inject<() => string | undefined>(
-  "suggestionOriginalText",
-);
+const suggestionOriginalText = inject<Ref<string>>("suggestionOriginalText");
+const suggestionStartLine = inject<Ref<number>>("suggestionStartLine");
 
 const container = ref<HTMLElement | null>(null);
 const mountedNodes = ref<HTMLElement[]>([]);
@@ -51,7 +51,8 @@ watch(
             // 将截取到的原始字符串传入专门利用原生 DiffSnippet 的真实组件中挂载
             const vnode = createVNode(ReviewSuggestionBlock, {
               suggestionCode: codeText,
-              suggestionOriginalCode: getOriginalText?.() || "",
+              suggestionOriginalCode: suggestionOriginalText?.value || "",
+              startLine: suggestionStartLine?.value || 1,
             });
             vueRender(vnode, mountPoint);
 

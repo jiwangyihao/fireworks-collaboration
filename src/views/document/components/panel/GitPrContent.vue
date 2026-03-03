@@ -603,6 +603,16 @@ const extractOriginalCodeFromComment = (comment: any): string | null => {
   return originLines.join("\n");
 };
 
+const extractStartLineFromComment = (comment: any): number => {
+  if (!comment) return 1;
+  let startLine = comment.start_line ?? comment.original_start_line;
+  const endLine = comment.line ?? comment.original_line;
+  if (startLine === undefined || startLine === null) {
+    startLine = endLine;
+  }
+  return startLine || 1;
+};
+
 const buildSuggestionBlock = (comment: any): string | null => {
   const suggestionCode = extractOriginalCodeFromComment(comment);
   if (!suggestionCode) return null;
@@ -1269,6 +1279,12 @@ const handleMenuAction = async (
                       placeholder="Leave a comment"
                       class="h-64 border-b border-base-200"
                       @uploadImg="uploadFiles"
+                      :suggestion-original-text="
+                        extractOriginalCodeFromComment(group.event) || ''
+                      "
+                      :suggestion-start-line="
+                        extractStartLineFromComment(group.event)
+                      "
                     />
                     <div class="flex justify-end gap-2 p-2 bg-base-200/50">
                       <button
@@ -1395,6 +1411,12 @@ const handleMenuAction = async (
                           placeholder="Edit reply..."
                           class="min-h-[80px] border-b border-base-200"
                           @uploadImg="handleUploadImg"
+                          :suggestion-original-text="
+                            extractOriginalCodeFromComment(group.event) || ''
+                          "
+                          :suggestion-start-line="
+                            extractStartLineFromComment(group.event)
+                          "
                         />
                         <div class="flex justify-end gap-2 p-2 bg-base-200/50">
                           <button
@@ -1434,6 +1456,9 @@ const handleMenuAction = async (
                         @uploadImg="handleUploadImg"
                         :suggestion-original-text="
                           extractOriginalCodeFromComment(group.event) || ''
+                        "
+                        :suggestion-start-line="
+                          extractStartLineFromComment(group.event)
                         "
                       />
                       <div class="flex justify-end gap-2 p-2 bg-base-200/50">
@@ -2209,6 +2234,7 @@ const handleMenuAction = async (
               class="h-64 mb-2"
               :enable-suggestion="!!diffCommentLines"
               :suggestion-original-text="fileCommentOriginalCode || ''"
+              :suggestion-start-line="diffCommentLines?.startLine || 1"
               @insert-suggestion="insertFileCommentSuggestion"
             />
             <div class="flex items-center justify-between">
