@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer.vue";
 import DiffSnippet from "@/components/git/diff/DiffSnippet.vue";
 import { createTwoFilesPatch } from "diff";
@@ -14,8 +14,33 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "apply-suggestion", code: string): void;
+  (e: "apply-suggestion", code: string, message: string): void;
 }>();
+
+const committingSuggestionIdx = ref<number | null>(null);
+const commitMessageTitle = ref("");
+const commitMessageBody = ref("");
+
+const startCommitting = (idx: number) => {
+  committingSuggestionIdx.value = idx;
+  commitMessageTitle.value = `Update ${props.commentPath}`;
+  commitMessageBody.value = `Apply suggestion to ${props.commentPath}`;
+};
+
+const cancelCommitting = () => {
+  committingSuggestionIdx.value = null;
+  commitMessageTitle.value = "";
+  commitMessageBody.value = "";
+};
+
+const commitSuggestion = (content: string) => {
+  const fullMsg = commitMessageBody.value
+    ? `${commitMessageTitle.value}\n\n${commitMessageBody.value}`
+    : commitMessageTitle.value;
+
+  emit("apply-suggestion", content, fullMsg);
+  cancelCommitting();
+};
 
 // 解析出 markdown 中的 suggestion 块
 const parsedContent = computed(() => {
@@ -70,10 +95,6 @@ const parsedContent = computed(() => {
     ? blocks
     : [{ type: "markdown", content: props.content }];
 });
-
-const applySuggestion = (code: string) => {
-  emit("apply-suggestion", code);
-};
 
 const formatSuggestionMarkdown = (content: string) => {
   const trimmed = content.trim();
@@ -166,7 +187,7 @@ const getSuggestionPatch = (suggestionCode: string) => {
           <div
             class="text-[11px] font-semibold flex items-center gap-1.5 text-info"
           >
-            <BaseIcon icon="ph--git-diff" class="w-3.5 h-3.5" />
+            <BaseIcon icon="ph--git-diff" size="sm" />
             建议的变更
             <span class="text-[10px] font-normal opacity-80"
               >( 当前 PR 已提交版本 vs 建议修改版本 )</span
@@ -174,7 +195,7 @@ const getSuggestionPatch = (suggestionCode: string) => {
           </div>
           <button
             class="btn btn-xs btn-outline btn-info min-h-0 h-6 leading-none px-2 text-[10px] hover:!text-white"
-            @click="applySuggestion(block.content)"
+            @click="startCommitting(idx)"
           >
             应用建议
           </button>
@@ -189,6 +210,41 @@ const getSuggestionPatch = (suggestionCode: string) => {
             <MarkdownRenderer
               :content="formatSuggestionMarkdown(block.content)"
             />
+          </div>
+        </div>
+
+        <!-- Commit Form shown when 'Apply Suggestion' clicked -->
+        <div
+          v-if="committingSuggestionIdx === idx"
+          class="px-3 pb-3 pt-1 border-t border-info/20 bg-base-100 mt-1"
+        >
+          <div class="flex flex-col gap-2 mt-2">
+            <input
+              v-model="commitMessageTitle"
+              type="text"
+              class="input input-sm input-bordered w-full text-xs font-mono"
+              placeholder="Commit summary"
+            />
+            <textarea
+              v-model="commitMessageBody"
+              class="textarea textarea-bordered textarea-sm w-full text-xs font-mono"
+              placeholder="Optional extended description"
+              rows="2"
+            ></textarea>
+            <div class="flex items-center gap-2 justify-end mt-1">
+              <button
+                class="btn btn-xs btn-ghost text-base-content/60"
+                @click="cancelCommitting"
+              >
+                取消
+              </button>
+              <button
+                class="btn btn-xs btn-info text-white"
+                @click="commitSuggestion(block.content)"
+              >
+                提交变更
+              </button>
+            </div>
           </div>
         </div>
       </div>

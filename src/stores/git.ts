@@ -32,6 +32,7 @@ import {
   updateIssueComment,
   deleteIssueComment,
   listReviewComments,
+  listPullRequestThreadsStatus,
   updateReviewComment,
   deleteReviewComment,
   createReviewComment,
@@ -82,8 +83,12 @@ export interface PrInfo {
   merged_at: string | null;
   html_url: string;
   user: { login: string; avatar_url: string };
-  head: { ref: string; sha: string };
-  base: { ref: string };
+  head: {
+    ref: string;
+    sha: string;
+    repo?: { name: string; owner: { login: string } };
+  };
+  base: { ref: string; repo?: { name: string; owner: { login: string } } };
   created_at: string;
   updated_at: string;
   // PR 元数据 (详情模式)
@@ -140,6 +145,9 @@ export interface CommitInfo {
 function mergeReviewCommentsIntoTimeline(
   timeline: any[],
   reviewComments: any[],
+  threadStatusMap?: {
+    [commentNodeId: string]: { threadId: string; isResolved: boolean };
+  },
 ): any[] {
   const mergedTimeline = timeline.map((e) => ({ ...e }));
 
@@ -163,9 +171,11 @@ function mergeReviewCommentsIntoTimeline(
   // Transform helper
   const transform = (c: any) => ({
     id: c.id,
+    node_id: c.node_id,
     event: "line-commented",
     created_at: c.created_at,
     actor: c.user,
+    user: c.user, // add user mapping
     body: c.body,
     path: c.path,
     diff_hunk: c.diff_hunk,
@@ -216,10 +226,16 @@ function mergeReviewCommentsIntoTimeline(
     if (event.event === "reviewed" && rootsByReviewId.has(event.id)) {
       const roots = rootsByReviewId.get(event.id)!;
       // CHANGE: Structure as threads instead of flat comments
-      event.threads = roots.map((root) => ({
-        root: getThread(root)[0],
-        replies: getThread(root).slice(1),
-      }));
+      event.threads = roots.map((root) => {
+        const thread = getThread(root);
+        const rootEvent = thread[0];
+        return {
+          root: rootEvent,
+          replies: thread.slice(1),
+          isResolved: threadStatusMap?.[rootEvent.node_id]?.isResolved || false,
+          threadId: threadStatusMap?.[rootEvent.node_id]?.threadId,
+        };
+      });
       rootsByReviewId.delete(event.id);
     }
   }
@@ -233,6 +249,9 @@ function mergeReviewCommentsIntoTimeline(
   for (const root of finalOrphans) {
     const thread = getThread(root);
     const rootEvent = thread[0];
+    rootEvent.isResolved =
+      threadStatusMap?.[rootEvent.node_id]?.isResolved || false;
+    rootEvent.threadId = threadStatusMap?.[rootEvent.node_id]?.threadId;
     // Attach replies to the root event so UI can render them together
     if (thread.length > 1) {
       rootEvent.comments = thread.slice(1);
@@ -748,6 +767,7 @@ export const useGitStore = defineStore("git", {
           timeline,
           prDetail,
           reviewComments,
+          threadStatusMap,
         ] = await Promise.all([
           listReviews(upstreamOwner, upstreamRepo, pullNumber),
           listCheckRuns(upstreamOwner, upstreamRepo, this.linkedPr.head.sha),
@@ -755,6 +775,7 @@ export const useGitStore = defineStore("git", {
           listPullRequestTimeline(upstreamOwner, upstreamRepo, pullNumber),
           getPullRequest(upstreamOwner, upstreamRepo, pullNumber),
           listReviewComments(upstreamOwner, upstreamRepo, pullNumber),
+          listPullRequestThreadsStatus(upstreamOwner, upstreamRepo, pullNumber),
         ]);
 
         this.prReviews = reviews;
@@ -767,6 +788,7 @@ export const useGitStore = defineStore("git", {
         this.prTimeline = mergeReviewCommentsIntoTimeline(
           timeline,
           reviewComments,
+          threadStatusMap,
         );
         console.log("DEBUG: Detail - Merged Timeline:", this.prTimeline);
         // 更新 linkedPr 以获取最新状态
@@ -798,11 +820,17 @@ export const useGitStore = defineStore("git", {
 
       try {
         // 只刷新 Timeline 和 PR 详情（用于更新 body）
-        const [timeline, prDetail, reviewComments] = await Promise.all([
-          listPullRequestTimeline(upstreamOwner, upstreamRepo, pullNumber),
-          getPullRequest(upstreamOwner, upstreamRepo, pullNumber),
-          listReviewComments(upstreamOwner, upstreamRepo, pullNumber),
-        ]);
+        const [timeline, prDetail, reviewComments, threadStatusMap] =
+          await Promise.all([
+            listPullRequestTimeline(upstreamOwner, upstreamRepo, pullNumber),
+            getPullRequest(upstreamOwner, upstreamRepo, pullNumber),
+            listReviewComments(upstreamOwner, upstreamRepo, pullNumber),
+            listPullRequestThreadsStatus(
+              upstreamOwner,
+              upstreamRepo,
+              pullNumber,
+            ),
+          ]);
 
         console.log("DEBUG: Raw Review Comments:", reviewComments);
         console.log("DEBUG: Raw Timeline:", timeline);
@@ -810,6 +838,7 @@ export const useGitStore = defineStore("git", {
         this.prTimeline = mergeReviewCommentsIntoTimeline(
           timeline,
           reviewComments,
+          threadStatusMap,
         );
         console.log("DEBUG: Merged Timeline:", this.prTimeline);
         this.linkedPr = prDetail;

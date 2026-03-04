@@ -8,6 +8,7 @@ import { useGitStore } from "@/stores/git";
 import { useProjectStore } from "@/stores/project";
 import { useToastStore } from "@/stores/toast";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { invoke } from "@tauri-apps/api/core";
 import BaseIcon from "@/components/ui/BaseIcon.vue";
 import BaseCard from "@/components/ui/BaseCard.vue";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer.vue";
@@ -19,6 +20,14 @@ import DiffViewer from "@/components/git/DiffViewer.vue";
 import DiffSnippet from "@/components/git/diff/DiffSnippet.vue";
 import { useAttachmentUpload } from "@/composables/useAttachmentUpload";
 import { useExternalLink } from "@/composables/useExternalLink";
+import {
+  graphqlQuery,
+  getFileContent,
+  createOrUpdateFile,
+  resolveReviewThread,
+  utf8ToBase64,
+  base64ToUtf8,
+} from "@/utils/github-api";
 
 const gitStore = useGitStore();
 const projectStore = useProjectStore();
@@ -117,6 +126,17 @@ const formatCommentRange = (comment: any) => {
     return `${endPrefix}${endLine}`;
   }
   return "";
+};
+
+// Thread collapse state
+const expandedThreads = ref(new Set<number>());
+
+const toggleThread = (threadId: number) => {
+  if (expandedThreads.value.has(threadId)) {
+    expandedThreads.value.delete(threadId);
+  } else {
+    expandedThreads.value.add(threadId);
+  }
 };
 
 // PR File Diff Loading
@@ -502,7 +522,11 @@ const formatTimeAgo = (dateStr: string) => {
 
 const asAny = (val: any) => val;
 
-const handleApplySuggestion = async (suggestionCode: string, comment: any) => {
+const handleApplySuggestion = async (
+  suggestionCode: string,
+  comment: any,
+  userCommitMessage?: string,
+) => {
   const filePath = comment.path;
   const endLine = comment.line ?? comment.original_line;
   const startLine =
@@ -514,22 +538,93 @@ const handleApplySuggestion = async (suggestionCode: string, comment: any) => {
   }
 
   try {
-    const wsStore = useWorkspaceStore();
-    const root = wsStore.activeRoot;
-    if (!root) throw new Error("木有打开的工作区");
+    const owner =
+      (gitStore.linkedPr?.base?.repo?.owner as any)?.login ||
+      gitStore.linkedPr?.base?.repo?.owner;
+    const repo = gitStore.linkedPr?.base?.repo?.name;
+    const headBranch = gitStore.linkedPr?.head?.ref;
+    const headOwner =
+      (gitStore.linkedPr?.head?.repo?.owner as any)?.login ||
+      gitStore.linkedPr?.head?.repo?.owner;
+    // Current user mapping
+    const projectStore = useProjectStore();
+    const currentUserLogin = projectStore.currentUser;
 
-    const tauriPath = await import("@tauri-apps/api/path");
-    const tauriFs = await import("@tauri-apps/plugin-fs");
+    if (!owner || !repo || !headBranch || !headOwner) {
+      throw new Error("无法获取 PR 分支信息以提交建议");
+    }
 
-    const absolutePath = await tauriPath.join(root, filePath);
-    const content = await tauriFs.readTextFile(absolutePath);
+    toast.info("正在获取最新文件内容...");
 
-    const lines = content.split("\n");
+    // 1. 获取 Head分支的当前文件内容和 SHA
+    const fileRes = await getFileContent(headOwner, repo, filePath, headBranch);
+    const currentSha = fileRes.sha;
+    const contentUtf8 = base64ToUtf8(fileRes.content);
+
+    // 2. 替换文件内容
+    const lines = contentUtf8.split("\n");
     const suggestionLines = suggestionCode.replace(/\r?\n$/, "").split(/\r?\n/);
     lines.splice(startLine - 1, endLine - startLine + 1, ...suggestionLines);
+    const newContent = lines.join("\n");
 
-    await tauriFs.writeTextFile(absolutePath, lines.join("\n"));
-    toast.success("应用代码建议成功！请在更改面板中查看和暂存");
+    // 3. 准备 Commit 信息
+    const authorUser = comment.user || comment.actor;
+    // 如果建议提供者和当前用户不同，才添加 Co-authored-by
+    const authorText =
+      authorUser?.login && authorUser.login !== currentUserLogin
+        ? `\n\nCo-authored-by: ${authorUser.login} <${authorUser.id}+${authorUser.login}@users.noreply.github.com>`
+        : "";
+
+    const defaultCommitMessage = `Update ${filePath}\n\nApply suggestion to ${filePath}${authorText}`;
+
+    const finalCommitMessage = userCommitMessage || defaultCommitMessage;
+
+    toast.info("正在提交建议到远程分支...");
+
+    await createOrUpdateFile(headOwner, repo, filePath, {
+      message: finalCommitMessage || defaultCommitMessage,
+      content: utf8ToBase64(newContent),
+      sha: currentSha,
+      branch: headBranch,
+    });
+
+    // 4. 将对应的 PR Review Comment 标记为 Resolved (使用 GraphQL API)
+    if (comment.threadId) {
+      toast.info("正在标记会话为已解决...");
+      try {
+        await resolveReviewThread(comment.threadId);
+      } catch (err: any) {
+        toast.warning("代码已提交，但标记为 resolved 失败：" + err.message);
+      }
+    } else {
+      console.warn("未找到该评论对应的 threadId，跳过标记为已解决", comment);
+    }
+
+    toast.success("应用代码建议成功！");
+
+    // 刷新数据以反映变更
+    gitStore.refreshPrDetail();
+    gitStore.refreshPrTimeline();
+
+    // 尝试更新本地远端分支索引（只更新索引，不进行 reset 防止冲突）
+    try {
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      if (root) {
+        if (gitStore.currentBranch === headBranch) {
+          toast.info("当前分支与 PR Head 分支一致，尝试自动拉取...");
+          await invoke("git_pull", { dest: root, branch: headBranch });
+        } else {
+          toast.info("正在更新本地分支状态...");
+          await invoke("git_fetch", { dest: root });
+        }
+        if (gitStore.currentBranch === headBranch) {
+          await gitStore.refresh();
+        }
+      }
+    } catch (e: any) {
+      console.warn("同步远端失败", e);
+    }
   } catch (error: any) {
     toast.error("应用代码建议失败：" + error.message);
   }
@@ -681,17 +776,39 @@ const insertFileCommentSuggestion = () => {
   fileComment.value += suffix + block;
 };
 
-const sendReply = async (inReplyToId: number) => {
+const sendReply = async (commentId: number) => {
   if (!replyingContent.value.trim()) return;
-  replyingSending.value = true;
+
   try {
-    await gitStore.replyReviewCommentAction(inReplyToId, replyingContent.value);
-    toast.success("回复已发送");
+    replyingSending.value = true;
+    await gitStore.replyReviewCommentAction(commentId, replyingContent.value);
+    toast.success("回复成功");
     cancelReply();
-  } catch (e: any) {
-    toast.error("回复失败: " + String(e));
+    gitStore.refreshPrTimeline();
+  } catch (error: any) {
+    toast.error("回复失败：" + error.message);
   } finally {
     replyingSending.value = false;
+  }
+};
+
+const resolvingThreads = ref<Set<number>>(new Set());
+const handleResolveThread = async (comment: any) => {
+  if (!comment.threadId) {
+    toast.error("无法找到此会话所在的 Thread ID，刷新再试。");
+    return;
+  }
+
+  try {
+    resolvingThreads.value.add(comment.id);
+    await resolveReviewThread(comment.threadId);
+    toast.success("已标记此会话为解决");
+    gitStore.refreshPrDetail();
+    gitStore.refreshPrTimeline();
+  } catch (err: any) {
+    toast.error("标记已解决失败: " + err.message);
+  } finally {
+    resolvingThreads.value.delete(comment.id);
   }
 };
 
@@ -1202,18 +1319,12 @@ const handleMenuAction = async (
                         formatCommentRange(group.event)
                       }}</span>
                     </div>
-                    <DiffSnippet
+                    <div
                       v-if="group.event.diff_hunk"
-                      :diff-hunk="group.event.diff_hunk"
-                      :line="(group.event as any).line"
-                      :start-line="(group.event as any).start_line"
-                      :original-line="(group.event as any).original_line"
-                      :original-start-line="
-                        (group.event as any).original_start_line
-                      "
-                      :side="(group.event as any).side"
-                      :start-side="(group.event as any).start_side"
-                    />
+                      class="bg-base-200 p-2 font-mono text-[10px] sm:text-xs overflow-x-auto text-base-content/70 whitespace-pre"
+                    >
+                      {{ group.event.diff_hunk }}
+                    </div>
                   </div>
 
                   <div class="flex items-center gap-2">
@@ -1317,7 +1428,8 @@ const handleMenuAction = async (
                       "
                       class="text-sm"
                       @apply-suggestion="
-                        handleApplySuggestion($event, group.event)
+                        (code, msg) =>
+                          handleApplySuggestion(code, group.event, msg)
                       "
                     />
                     <div v-else class="text-sm text-base-content/50 italic">
@@ -1437,8 +1549,33 @@ const handleMenuAction = async (
                       <ReviewCommentRenderer
                         v-else
                         :content="reply.body || ''"
+                        :diff-hunk="group.event.diff_hunk"
+                        :start-line="
+                          (group.event as any).start_line ??
+                          (group.event as any).original_start_line
+                        "
+                        :end-line="
+                          (group.event as any).line ??
+                          (group.event as any).original_line
+                        "
                         class="text-sm"
-                        @apply-suggestion="handleApplySuggestion($event, reply)"
+                        @apply-suggestion="
+                          (code, msg) =>
+                            handleApplySuggestion(
+                              code,
+                              {
+                                ...reply,
+                                path: (group.event as any).path,
+                                line: (group.event as any).line,
+                                original_line: (group.event as any)
+                                  .original_line,
+                                start_line: (group.event as any).start_line,
+                                original_start_line: (group.event as any)
+                                  .original_start_line,
+                              },
+                              msg,
+                            )
+                        "
                       />
                     </div>
                   </div>
@@ -1533,7 +1670,9 @@ const handleMenuAction = async (
                         <span class="font-mono text-xs text-base-content/70">{{
                           event.sha?.substring(0, 7)
                         }}</span>
-                        <span class="truncate">{{ event.message }}</span>
+                        <span class="break-all whitespace-pre-wrap flex-1">{{
+                          event.message
+                        }}</span>
                       </div>
                       <!-- Labeled -->
                       <div
@@ -1680,11 +1819,20 @@ const handleMenuAction = async (
                             <!-- --- ROOT COMMENT --- -->
                             <!-- File Context Header -->
                             <div
-                              class="bg-base-200/50 px-3 py-2 border-b border-base-200 flex items-center justify-between text-xs"
+                              class="bg-base-200/50 px-3 py-2 border-b border-base-200 flex items-center justify-between text-xs transition-colors"
+                              :class="{
+                                'cursor-pointer hover:bg-base-200': (
+                                  thread as any
+                                ).isResolved,
+                              }"
+                              @click="
+                                (thread as any).isResolved &&
+                                toggleThread(thread.root.id)
+                              "
                             >
                               <div
                                 class="flex items-center gap-1 cursor-pointer hover:underline text-base-content/80 truncate mr-2"
-                                @click="
+                                @click.stop="
                                   activeDetailTab = 'files';
                                   handleSelectPrFile({
                                     filename: thread.root.path,
@@ -1693,12 +1841,23 @@ const handleMenuAction = async (
                               >
                                 <BaseIcon
                                   icon="ph--file-code"
-                                  class="w-3.5 h-3.5 text-base-content/70 shrink-0"
+                                  size="xs"
+                                  class="text-base-content/70 shrink-0"
                                 />
                                 <span
                                   class="font-mono font-semibold truncate"
                                   >{{ thread.root.path }}</span
                                 >
+                                <div
+                                  v-if="(thread as any).isResolved"
+                                  class="badge badge-success badge-xs ml-2 gap-1 px-1.5 h-4 text-[10px] uppercase font-bold text-white shadow-sm ring-1 ring-success/20 shrink-0 mt-[1px]"
+                                >
+                                  <BaseIcon
+                                    icon="ph--check-circle-weight"
+                                    size="xs"
+                                  />
+                                  已解决
+                                </div>
                               </div>
                               <div class="flex items-center gap-2 shrink-0">
                                 <span class="text-base-content/50">{{
@@ -1729,8 +1888,8 @@ const handleMenuAction = async (
                                   Author
                                 </span>
                                 <button
-                                  class="btn btn-ghost btn-xs btn-circle h-6 w-6"
-                                  @click="
+                                  class="btn btn-ghost btn-xs px-1.5 h-6 min-h-0 text-base-content/50 hover:bg-base-200"
+                                  @click.stop="
                                     openMenu(
                                       $event,
                                       'review-comment',
@@ -1740,257 +1899,68 @@ const handleMenuAction = async (
                                 >
                                   <BaseIcon
                                     icon="ph--dots-three"
-                                    class="w-4 h-4 text-base-content/50"
+                                    size="sm"
+                                    class="text-base-content/50"
                                   />
                                 </button>
-                              </div>
-                            </div>
-
-                            <div class="border-b border-base-200">
-                              <DiffSnippet
-                                v-if="thread.root.diff_hunk"
-                                :diff-hunk="thread.root.diff_hunk"
-                                :line="(thread.root as any).line"
-                                :start-line="(thread.root as any).start_line"
-                                :original-line="
-                                  (thread.root as any).original_line
-                                "
-                                :original-start-line="
-                                  (thread.root as any).original_start_line
-                                "
-                                :side="(thread.root as any).side"
-                                :start-side="(thread.root as any).start_side"
-                              />
-                            </div>
-
-                            <!-- Root Comment Body -->
-                            <div class="flex items-center gap-2 mb-2 px-3 pt-1">
-                              <div class="flex items-center gap-2">
-                                <img
-                                  :src="
-                                    thread.root.user?.avatar_url ||
-                                    thread.root.actor?.avatar_url
-                                  "
-                                  class="w-5 h-5 rounded-full"
-                                />
-                                <span class="font-semibold text-xs">
-                                  {{
-                                    thread.root.user?.login ||
-                                    thread.root.actor?.login
-                                  }}
-                                </span>
-                                <span class="text-xs text-base-content/50">
-                                  {{ formatTimeAgo(thread.root.created_at) }}
-                                </span>
                               </div>
                             </div>
 
                             <div
-                              v-if="editingCommentId === thread.root.id"
-                              class="px-3"
+                              v-show="
+                                !(thread as any).isResolved ||
+                                expandedThreads.has(thread.root.id)
+                              "
                             >
-                              <MdEditor
-                                v-model="editingContent"
-                                placeholder="编辑评论..."
-                                class="min-h-[100px] mb-2"
-                                :enable-suggestion="
-                                  !!(
-                                    thread.root.path &&
-                                    (thread.root.line ||
-                                      thread.root.original_line)
-                                  )
-                                "
-                                :suggestion-original-text="
-                                  extractOriginalCodeFromComment(thread.root) ||
-                                  ''
-                                "
-                                @insert-suggestion="
-                                  insertEditSuggestionCode(thread.root)
-                                "
-                              />
-                              <div
-                                class="flex justify-end gap-2 p-2 bg-base-200/50"
-                              >
-                                <button
-                                  class="btn btn-xs btn-outline border-base-content/30"
-                                  @click="cancelEdit"
-                                >
-                                  取消
-                                </button>
-                                <button
-                                  class="btn btn-xs btn-primary"
-                                  @click="saveEdit"
-                                  :disabled="!editingContent.trim()"
-                                >
-                                  更新评论
-                                </button>
-                              </div>
-                            </div>
-                            <div v-else class="px-3 pb-2">
-                              <ReviewCommentRenderer
-                                :content="thread.root.body || ''"
-                                :diff-hunk="thread.root.diff_hunk"
-                                :start-line="
-                                  thread.root.start_line ??
-                                  thread.root.original_start_line
-                                "
-                                :end-line="
-                                  thread.root.line ?? thread.root.original_line
-                                "
-                                @apply-suggestion="
-                                  handleApplySuggestion($event, thread.root)
-                                "
-                              />
-                            </div>
-
-                            <!-- --- REPLIES --- -->
-                            <div
-                              v-if="thread.replies && thread.replies.length > 0"
-                              class="pl-4 border-l-2 border-base-200 flex flex-col gap-3 mx-3 mb-3 mt-1"
-                            >
-                              <div
-                                v-for="reply in thread.replies"
-                                :key="reply.id"
-                                class="relative"
-                              >
-                                <div class="flex items-center gap-2 mb-1">
-                                  <img
-                                    :src="
-                                      reply.user?.avatar_url ||
-                                      reply.actor?.avatar_url
-                                    "
-                                    class="w-4 h-4 rounded-full"
-                                  />
-                                  <span
-                                    class="font-semibold text-xs text-base-content/80"
-                                  >
-                                    {{
-                                      reply.user?.login || reply.actor?.login
-                                    }}
-                                  </span>
-                                  <span class="text-xs text-base-content/40">
-                                    {{ formatTimeAgo(reply.created_at) }}
-                                  </span>
-                                  <div class="flex-1"></div>
-                                  <div class="flex items-center gap-1">
-                                    <span
-                                      v-if="
-                                        getAuthorAssociationBadge(
-                                          reply.author_association,
-                                        )
-                                      "
-                                      class="badge badge-xs badge-outline text-[10px] text-base-content/70"
-                                    >
-                                      {{
-                                        getAuthorAssociationBadge(
-                                          reply.author_association,
-                                        )
-                                      }}
-                                    </span>
-                                    <span
-                                      v-if="
-                                        (reply.user?.login ||
-                                          reply.actor?.login) ===
-                                        linkedPr?.user.login
-                                      "
-                                      class="badge badge-xs badge-outline text-[10px] text-base-content/60"
-                                    >
-                                      Author
-                                    </span>
-                                    <button
-                                      class="btn btn-ghost btn-xs btn-circle h-5 w-5 min-h-0"
-                                      @click="
-                                        openMenu(
-                                          $event,
-                                          'review-comment',
-                                          reply.id,
-                                        )
-                                      "
-                                    >
-                                      <BaseIcon
-                                        icon="ph--dots-three"
-                                        class="w-3.5 h-3.5 text-base-content/50"
-                                      />
-                                    </button>
-                                  </div>
-                                </div>
-                                <div
-                                  v-if="editingCommentId === reply.id"
-                                  class="mt-1 border border-base-300 rounded-md bg-base-100"
-                                >
-                                  <MdEditor
-                                    v-model="editingContent"
-                                    placeholder="编辑回复..."
-                                    class="min-h-[80px] border-b border-base-200"
-                                    @uploadImg="handleUploadImg"
-                                    :enable-suggestion="
-                                      !!(
-                                        thread.root.path &&
-                                        (thread.root.line ||
-                                          thread.root.original_line)
-                                      )
-                                    "
-                                    @insert-suggestion="
-                                      insertEditSuggestionCode(thread.root)
-                                    "
-                                  />
-                                  <div
-                                    class="flex justify-end gap-2 p-2 bg-base-200/50"
-                                  >
-                                    <button
-                                      class="btn btn-xs btn-outline border-base-content/30"
-                                      @click="cancelEdit"
-                                    >
-                                      取消
-                                    </button>
-                                    <button
-                                      class="btn btn-xs btn-primary"
-                                      @click="saveEdit"
-                                      :disabled="!editingContent.trim()"
-                                    >
-                                      更新回复
-                                    </button>
-                                  </div>
-                                </div>
-                                <ReviewCommentRenderer
-                                  v-else
-                                  :content="reply.body || ''"
-                                  :diff-hunk="
-                                    reply.diff_hunk || thread.root.diff_hunk
-                                  "
-                                  :start-line="
-                                    reply.start_line ??
-                                    reply.original_start_line ??
-                                    thread.root.start_line ??
-                                    thread.root.original_start_line
-                                  "
-                                  :end-line="
-                                    reply.line ??
-                                    reply.original_line ??
-                                    thread.root.line ??
+                              <div class="border-b border-base-200">
+                                <DiffSnippet
+                                  v-if="thread.root.diff_hunk"
+                                  :diff-hunk="thread.root.diff_hunk"
+                                  :line="
+                                    thread.root.line ||
                                     thread.root.original_line
                                   "
-                                  class="text-sm pb-2"
-                                  @apply-suggestion="
-                                    handleApplySuggestion($event, reply)
+                                  :start-line="
+                                    thread.root.start_line ||
+                                    thread.root.original_start_line
                                   "
+                                  :side="thread.root.side"
+                                  :start-side="thread.root.start_side"
                                 />
                               </div>
-                            </div>
 
-                            <!-- --- REPLY ACTION --- -->
-                            <div
-                              class="mt-3 pl-4 border-l-2 border-base-200 mx-3 mb-3"
-                            >
+                              <!-- Root Comment Body -->
                               <div
-                                v-if="replyingCommentId === thread.root.id"
-                                class="border border-base-300 rounded-md bg-base-100"
+                                class="flex items-center gap-2 mb-2 px-3 pt-1"
+                              >
+                                <div class="flex items-center gap-2">
+                                  <img
+                                    :src="
+                                      thread.root.user?.avatar_url ||
+                                      thread.root.actor?.avatar_url
+                                    "
+                                    class="w-5 h-5 rounded-full"
+                                  />
+                                  <span class="font-semibold text-xs">
+                                    {{
+                                      thread.root.user?.login ||
+                                      thread.root.actor?.login
+                                    }}
+                                  </span>
+                                  <span class="text-xs text-base-content/50">
+                                    {{ formatTimeAgo(thread.root.created_at) }}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div
+                                v-if="editingCommentId === thread.root.id"
+                                class="px-3"
                               >
                                 <MdEditor
-                                  v-model="replyingContent"
-                                  placeholder="输入回复内容..."
-                                  class="min-h-[80px] border-b border-base-200"
-                                  @uploadImg="handleUploadImg"
+                                  v-model="editingContent"
+                                  placeholder="编辑评论..."
+                                  class="min-h-[100px] mb-2"
                                   :enable-suggestion="
                                     !!(
                                       thread.root.path &&
@@ -2004,7 +1974,7 @@ const handleMenuAction = async (
                                     ) || ''
                                   "
                                   @insert-suggestion="
-                                    insertSuggestionCode(thread.root)
+                                    insertEditSuggestionCode(thread.root)
                                   "
                                 />
                                 <div
@@ -2012,43 +1982,290 @@ const handleMenuAction = async (
                                 >
                                   <button
                                     class="btn btn-xs btn-outline border-base-content/30"
-                                    @click="cancelReply"
-                                    :disabled="replyingSending"
+                                    @click="cancelEdit"
                                   >
                                     取消
                                   </button>
                                   <button
                                     class="btn btn-xs btn-primary"
-                                    @click="sendReply(thread.root.id)"
-                                    :disabled="
-                                      !replyingContent.trim() || replyingSending
-                                    "
+                                    @click="saveEdit"
+                                    :disabled="!editingContent.trim()"
                                   >
-                                    <span
-                                      v-if="replyingSending"
-                                      class="loading loading-spinner loading-xs"
-                                    ></span>
-                                    {{
-                                      replyingSending ? "发送中..." : "发送回复"
-                                    }}
+                                    更新评论
                                   </button>
                                 </div>
                               </div>
-                              <div
-                                v-else
-                                @click="
-                                  startReply(
-                                    thread.root.id,
-                                    thread.root.body || '',
-                                  )
-                                "
-                                class="cursor-text text-xs text-base-content/50 border-[1.5px] border-base-300 rounded-md px-2 py-1.5 hover:bg-base-200/50 transition-colors flex items-center gap-2"
-                              >
-                                <img
-                                  :src="projectStore.currentUserAvatar || ''"
-                                  class="w-4 h-4 rounded-full opacity-70"
+                              <div v-else class="px-3 pb-2">
+                                <ReviewCommentRenderer
+                                  :content="thread.root.body || ''"
+                                  :diff-hunk="thread.root.diff_hunk"
+                                  :start-line="
+                                    thread.root.start_line ??
+                                    thread.root.original_start_line
+                                  "
+                                  :end-line="
+                                    thread.root.line ??
+                                    thread.root.original_line
+                                  "
+                                  @apply-suggestion="
+                                    (code, msg) =>
+                                      handleApplySuggestion(
+                                        code,
+                                        thread.root,
+                                        msg,
+                                      )
+                                  "
                                 />
-                                <span>回复...</span>
+                              </div>
+
+                              <!-- --- REPLIES --- -->
+                              <div
+                                v-if="
+                                  thread.replies && thread.replies.length > 0
+                                "
+                                class="pl-4 border-l-2 border-base-200 flex flex-col gap-3 mx-3 mb-3 mt-1"
+                              >
+                                <div
+                                  v-for="reply in thread.replies"
+                                  :key="reply.id"
+                                  class="relative"
+                                >
+                                  <div class="flex items-center gap-2 mb-1">
+                                    <img
+                                      :src="
+                                        reply.user?.avatar_url ||
+                                        reply.actor?.avatar_url
+                                      "
+                                      class="w-4 h-4 rounded-full"
+                                    />
+                                    <span
+                                      class="font-semibold text-xs text-base-content/80"
+                                    >
+                                      {{
+                                        reply.user?.login || reply.actor?.login
+                                      }}
+                                    </span>
+                                    <span class="text-xs text-base-content/40">
+                                      {{ formatTimeAgo(reply.created_at) }}
+                                    </span>
+                                    <div class="flex-1"></div>
+                                    <div class="flex items-center gap-1">
+                                      <span
+                                        v-if="
+                                          getAuthorAssociationBadge(
+                                            reply.author_association,
+                                          )
+                                        "
+                                        class="badge badge-xs badge-outline text-[10px] text-base-content/70"
+                                      >
+                                        {{
+                                          getAuthorAssociationBadge(
+                                            reply.author_association,
+                                          )
+                                        }}
+                                      </span>
+                                      <span
+                                        v-if="
+                                          (reply.user?.login ||
+                                            reply.actor?.login) ===
+                                          linkedPr?.user.login
+                                        "
+                                        class="badge badge-xs badge-outline text-[10px] text-base-content/60"
+                                      >
+                                        Author
+                                      </span>
+                                      <button
+                                        class="btn btn-ghost btn-xs btn-circle h-5 w-5 min-h-0"
+                                        @click="
+                                          openMenu(
+                                            $event,
+                                            'review-comment',
+                                            reply.id,
+                                          )
+                                        "
+                                      >
+                                        <BaseIcon
+                                          icon="ph--dots-three"
+                                          class="w-3.5 h-3.5 text-base-content/50"
+                                        />
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div
+                                    v-if="editingCommentId === reply.id"
+                                    class="mt-1 border border-base-300 rounded-md bg-base-100"
+                                  >
+                                    <MdEditor
+                                      v-model="editingContent"
+                                      placeholder="编辑回复..."
+                                      class="min-h-[80px] border-b border-base-200"
+                                      @uploadImg="handleUploadImg"
+                                      :enable-suggestion="
+                                        !!(
+                                          thread.root.path &&
+                                          (thread.root.line ||
+                                            thread.root.original_line)
+                                        )
+                                      "
+                                      @insert-suggestion="
+                                        insertEditSuggestionCode(thread.root)
+                                      "
+                                    />
+                                    <div
+                                      class="flex justify-end gap-2 p-2 bg-base-200/50"
+                                    >
+                                      <button
+                                        class="btn btn-xs btn-outline border-base-content/30"
+                                        @click="cancelEdit"
+                                      >
+                                        取消
+                                      </button>
+                                      <button
+                                        class="btn btn-xs btn-primary"
+                                        @click="saveEdit"
+                                        :disabled="!editingContent.trim()"
+                                      >
+                                        更新回复
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <ReviewCommentRenderer
+                                    v-else
+                                    :content="reply.body || ''"
+                                    :diff-hunk="
+                                      reply.diff_hunk || thread.root.diff_hunk
+                                    "
+                                    :start-line="
+                                      reply.start_line ??
+                                      reply.original_start_line ??
+                                      thread.root.start_line ??
+                                      thread.root.original_start_line
+                                    "
+                                    :end-line="
+                                      reply.line ??
+                                      reply.original_line ??
+                                      thread.root.line ??
+                                      thread.root.original_line
+                                    "
+                                    class="text-sm pb-2"
+                                    @apply-suggestion="
+                                      (code, msg) =>
+                                        handleApplySuggestion(code, reply, msg)
+                                    "
+                                  />
+                                </div>
+                              </div>
+
+                              <!-- --- REPLY ACTION --- -->
+                              <div
+                                class="mt-3 pl-4 border-l-2 border-base-200 mx-3 mb-3"
+                              >
+                                <div
+                                  v-if="replyingCommentId === thread.root.id"
+                                  class="border border-base-300 rounded-md bg-base-100"
+                                >
+                                  <MdEditor
+                                    v-model="replyingContent"
+                                    placeholder="输入回复内容..."
+                                    class="min-h-[80px] border-b border-base-200"
+                                    @uploadImg="handleUploadImg"
+                                    :enable-suggestion="
+                                      !!(
+                                        thread.root.path &&
+                                        (thread.root.line ||
+                                          thread.root.original_line)
+                                      )
+                                    "
+                                    :suggestion-original-text="
+                                      extractOriginalCodeFromComment(
+                                        thread.root,
+                                      ) || ''
+                                    "
+                                    @insert-suggestion="
+                                      insertSuggestionCode(thread.root)
+                                    "
+                                  />
+                                  <div
+                                    class="flex justify-end gap-2 p-2 bg-base-200/50"
+                                  >
+                                    <button
+                                      class="btn btn-xs btn-outline border-base-content/30"
+                                      @click="cancelReply"
+                                      :disabled="replyingSending"
+                                    >
+                                      取消
+                                    </button>
+                                    <button
+                                      class="btn btn-xs btn-primary"
+                                      @click="sendReply(thread.root.id)"
+                                      :disabled="
+                                        !replyingContent.trim() ||
+                                        replyingSending
+                                      "
+                                    >
+                                      <span
+                                        v-if="replyingSending"
+                                        class="loading loading-spinner loading-xs"
+                                      ></span>
+                                      {{
+                                        replyingSending
+                                          ? "发送中..."
+                                          : "发送回复"
+                                      }}
+                                    </button>
+                                  </div>
+                                </div>
+                                <div v-else class="flex items-center gap-2">
+                                  <div
+                                    @click="
+                                      startReply(
+                                        thread.root.id,
+                                        thread.root.body || '',
+                                      )
+                                    "
+                                    class="flex-1 cursor-text text-xs text-base-content/50 border-[1.5px] border-base-300 rounded-md px-2 py-1.5 hover:bg-base-200/50 transition-colors flex items-center gap-2"
+                                  >
+                                    <img
+                                      :src="
+                                        projectStore.currentUserAvatar || ''
+                                      "
+                                      class="w-4 h-4 rounded-full opacity-70"
+                                    />
+                                    <span>回复...</span>
+                                  </div>
+                                  <button
+                                    v-if="!(thread as any).isResolved"
+                                    class="btn btn-xs bg-base-100 hover:bg-base-200 shadow-sm border-[1.5px] border-base-300 hover:border-base-content/20 text-base-content/80 shrink-0 font-medium"
+                                    @click="handleResolveThread(thread.root)"
+                                    :disabled="
+                                      resolvingThreads.has(thread.root.id)
+                                    "
+                                  >
+                                    <span
+                                      v-if="
+                                        resolvingThreads.has(thread.root.id)
+                                      "
+                                      class="loading loading-spinner w-3 h-3"
+                                    ></span>
+                                    <BaseIcon
+                                      v-else
+                                      size="sm"
+                                      icon="ph--check-circle"
+                                    />
+                                    标记为已解决
+                                  </button>
+                                  <button
+                                    v-else
+                                    class="btn btn-xs bg-base-100/50 border-[1.5px] border-base-300 text-base-content/50 shrink-0 font-medium cursor-not-allowed"
+                                    disabled
+                                  >
+                                    <BaseIcon
+                                      size="sm"
+                                      icon="ph--check-circle-weight"
+                                    />
+                                    已解决
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           </div>

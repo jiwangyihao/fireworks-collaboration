@@ -18,6 +18,56 @@ async function getAuthHeaders(): Promise<HeadersInit> {
   };
 }
 
+// 发送 GraphQL 请求
+export async function graphqlQuery(
+  query: string,
+  variables?: any,
+): Promise<any> {
+  try {
+    const headers = await getAuthHeaders();
+    const response = await tauriFetch(`${GITHUB_API_BASE}/graphql`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ query, variables }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(
+        `GraphQL 请求失败: ${errorData.message || response.statusText}`,
+      );
+    }
+
+    const result = await response.json();
+    if (result.errors) {
+      throw new Error(`GraphQL Error: ${result.errors[0].message}`);
+    }
+
+    return result.data;
+  } catch (error) {
+    throw new Error(`GraphQL 请求报错: ${error}`);
+  }
+}
+
+// Base64 帮助函数：处理 UTF-8 字符（中文等）由于 btoa 仅支持 Latin1 的问题
+export function utf8ToBase64(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export function base64ToUtf8(b64: string): string {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 // Fork 仓库
 export async function forkRepository(
   owner: string,
@@ -1781,6 +1831,31 @@ export async function deleteReviewComment(
   }
 }
 
+// 解决 Review Thread (GraphQL API)
+export async function resolveReviewThread(threadId: string): Promise<any> {
+  const query = `
+    mutation ResolveThread($threadId: ID!) {
+      resolveReviewThread(input: {threadId: $threadId}) {
+        thread {
+          id
+          isResolved
+        }
+      }
+    }
+  `;
+
+  if (!threadId || !threadId.startsWith("PRRT_")) {
+    throw new Error("无效的 Thread ID");
+  }
+
+  try {
+    // 标记解决
+    return await graphqlQuery(query, { threadId });
+  } catch (error) {
+    throw new Error(`标记会话解决失败: ${error}`);
+  }
+}
+
 /**
  * 回复 Review 评论
  * POST /repos/{owner}/{repo}/pulls/{pull_number}/comments
@@ -1814,5 +1889,56 @@ export async function createReviewCommentReply(
     return await response.json();
   } catch (error) {
     throw new Error(`回复 Review 评论失败: ${error}`);
+  }
+}
+
+// 获取 PR 评论的 Thread 解析状态映射 (GraphQL API)
+export async function listPullRequestThreadsStatus(
+  owner: string,
+  repo: string,
+  prNumber: number,
+): Promise<{
+  [commentNodeId: string]: { threadId: string; isResolved: boolean };
+}> {
+  const query = `
+    query getPrThreads($owner: String!, $repo: String!, $prNumber: Int!) {
+      repository(owner: $owner, name: $repo) {
+        pullRequest(number: $prNumber) {
+          reviewThreads(first: 100) {
+            nodes {
+              id
+              isResolved
+              comments(first: 100) {
+                nodes {
+                  id
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await graphqlQuery(query, { owner, repo, prNumber });
+    const map: Record<string, { threadId: string; isResolved: boolean }> = {};
+    const threads = data?.repository?.pullRequest?.reviewThreads?.nodes || [];
+    for (const thread of threads) {
+      if (!thread) continue;
+      const comments = thread.comments?.nodes || [];
+      for (const comment of comments) {
+        if (comment?.id) {
+          map[comment.id] = {
+            threadId: thread.id,
+            isResolved: thread.isResolved,
+          };
+        }
+      }
+    }
+    return map;
+  } catch (error) {
+    console.error("GraphQL Thread Fetch Error:", error);
+    return {};
   }
 }
