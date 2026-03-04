@@ -138,15 +138,9 @@ const getSuggestionPatch = (suggestionCode: string) => {
   const sugg = suggestionCode ? suggestionCode.replace(/\r\n/g, "\n") : "";
   if (!orig || props.endLine === undefined) return null;
 
-  const patch = createTwoFilesPatch(
-    "file",
-    "file",
-    orig + "\n",
-    sugg + "\n",
-    "",
-    "",
-    { context: 9999 },
-  );
+  const patch = createTwoFilesPatch("file", "file", orig, sugg, "", "", {
+    context: 9999,
+  });
   const hunkIndex = patch.indexOf("@@");
 
   if (hunkIndex !== -1) {
@@ -222,12 +216,12 @@ const getSuggestionPatch = (suggestionCode: string) => {
             <input
               v-model="commitMessageTitle"
               type="text"
-              class="input input-sm input-bordered w-full text-xs font-mono"
+              class="input input-bordered w-full text-sm"
               placeholder="Commit summary"
             />
             <textarea
               v-model="commitMessageBody"
-              class="textarea textarea-bordered textarea-sm w-full text-xs font-mono"
+              class="textarea textarea-bordered w-full text-sm"
               placeholder="Optional extended description"
               rows="2"
             ></textarea>

@@ -1850,10 +1850,10 @@ const handleMenuAction = async (
                                 >
                                 <div
                                   v-if="(thread as any).isResolved"
-                                  class="badge badge-success badge-xs ml-2 gap-1 px-1.5 h-4 text-[10px] uppercase font-bold text-white shadow-sm ring-1 ring-success/20 shrink-0 mt-[1px]"
+                                  class="badge badge-success badge-xs ml-2 gap-1 px-1.5 h-4 text-[10px] uppercase font-bold text-white shrink-0 mt-[1px]"
                                 >
                                   <BaseIcon
-                                    icon="ph--check-circle-weight"
+                                    icon="ph--check-circle-fill"
                                     size="xs"
                                   />
                                   已解决
@@ -2235,7 +2235,7 @@ const handleMenuAction = async (
                                   </div>
                                   <button
                                     v-if="!(thread as any).isResolved"
-                                    class="btn btn-xs bg-base-100 hover:bg-base-200 shadow-sm border-[1.5px] border-base-300 hover:border-base-content/20 text-base-content/80 shrink-0 font-medium"
+                                    class="btn btn-xs btn-outline border-base-content/20 hover:bg-base-200 text-base-content/80 font-normal shrink-0"
                                     @click="handleResolveThread(thread.root)"
                                     :disabled="
                                       resolvingThreads.has(thread.root.id)
@@ -2256,12 +2256,12 @@ const handleMenuAction = async (
                                   </button>
                                   <button
                                     v-else
-                                    class="btn btn-xs bg-base-100/50 border-[1.5px] border-base-300 text-base-content/50 shrink-0 font-medium cursor-not-allowed"
+                                    class="btn btn-xs btn-outline border-base-content/20 text-base-content/40 font-normal shrink-0 cursor-not-allowed"
                                     disabled
                                   >
                                     <BaseIcon
                                       size="sm"
-                                      icon="ph--check-circle-weight"
+                                      icon="ph--check-circle-fill"
                                     />
                                     已解决
                                   </button>
