@@ -71,6 +71,9 @@ const parsedLines = computed(() => {
     }
   }
 
+  // Pre-apply word diffs to FULL result so that even if we slice only 1 line, its word highlights are generated
+  applyWordDiffs(result);
+
   // Determine selection range for truncation
   const targetLine = props.line ?? props.originalLine;
   const targetStartLine =
@@ -126,22 +129,7 @@ const parsedLines = computed(() => {
       }
 
       let sliceStart = startIdx;
-      while (
-        sliceStart > 0 &&
-        (result[sliceStart - 1].type === "added" ||
-          result[sliceStart - 1].type === "deleted")
-      ) {
-        sliceStart--;
-      }
-
       let sliceEnd = endIdx;
-      while (
-        sliceEnd < result.length - 1 &&
-        (result[sliceEnd + 1].type === "added" ||
-          result[sliceEnd + 1].type === "deleted")
-      ) {
-        sliceEnd++;
-      }
 
       const sliced = result.slice(sliceStart, sliceEnd + 1);
 
@@ -155,12 +143,10 @@ const parsedLines = computed(() => {
         sliced.unshift(result[0]);
       }
 
-      applyWordDiffs(sliced);
       return sliced;
     }
   }
 
-  applyWordDiffs(result);
   return result;
 });
 
