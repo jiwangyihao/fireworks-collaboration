@@ -116,8 +116,8 @@ const formatCommentRange = (comment: any) => {
   const startSide = comment.start_side || endSide;
   const endPrefix = endSide === "LEFT" ? "L" : "R";
   const startPrefix = startSide === "LEFT" ? "L" : "R";
-  const endLine = comment.line ?? comment.original_line;
-  const startLine = comment.start_line ?? comment.original_start_line;
+  const endLine = comment.original_line ?? comment.line;
+  const startLine = comment.original_start_line ?? comment.start_line;
 
   if (startLine && startLine !== endLine) {
     return `${startPrefix}${startLine} - ${endPrefix}${endLine}`;
