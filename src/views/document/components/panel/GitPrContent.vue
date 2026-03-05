@@ -1319,12 +1319,18 @@ const handleMenuAction = async (
                         formatCommentRange(group.event)
                       }}</span>
                     </div>
-                    <div
+                    <DiffSnippet
                       v-if="group.event.diff_hunk"
-                      class="bg-base-200 p-2 font-mono text-[10px] sm:text-xs overflow-x-auto text-base-content/70 whitespace-pre"
-                    >
-                      {{ group.event.diff_hunk }}
-                    </div>
+                      :diff-hunk="group.event.diff_hunk"
+                      :line="(group.event as any).line"
+                      :start-line="(group.event as any).start_line"
+                      :original-line="(group.event as any).original_line"
+                      :original-start-line="
+                        (group.event as any).original_start_line
+                      "
+                      :side="(group.event as any).side"
+                      :start-side="(group.event as any).start_side"
+                    />
                   </div>
 
                   <div class="flex items-center gap-2">

@@ -90,8 +90,8 @@ const parsedLines = computed(() => {
       // Match start
       const matchStart =
         startSide === "LEFT"
-          ? lineOld === targetStartLine
-          : lineNew === targetStartLine;
+          ? lineOld !== "" && Number(lineOld) === Number(targetStartLine)
+          : lineNew !== "" && Number(lineNew) === Number(targetStartLine);
 
       if (matchStart) {
         startIdx = i;
@@ -110,8 +110,8 @@ const parsedLines = computed(() => {
         const lineNew = lineObj.newLine;
         const matchEnd =
           targetEndSide === "LEFT"
-            ? lineOld === targetLine
-            : lineNew === targetLine;
+            ? lineOld !== "" && Number(lineOld) === Number(targetLine)
+            : lineNew !== "" && Number(lineNew) === Number(targetLine);
         if (matchEnd) {
           endIdx = i;
           break;
@@ -126,9 +126,34 @@ const parsedLines = computed(() => {
       }
 
       let sliceStart = startIdx;
+      while (
+        sliceStart > 0 &&
+        (result[sliceStart - 1].type === "added" ||
+          result[sliceStart - 1].type === "deleted")
+      ) {
+        sliceStart--;
+      }
+
       let sliceEnd = endIdx;
+      while (
+        sliceEnd < result.length - 1 &&
+        (result[sliceEnd + 1].type === "added" ||
+          result[sliceEnd + 1].type === "deleted")
+      ) {
+        sliceEnd++;
+      }
 
       const sliced = result.slice(sliceStart, sliceEnd + 1);
+
+      // Ensure the hunk header is always included if present
+      if (
+        sliced.length > 0 &&
+        sliced[0].type !== "hunk" &&
+        result.length > 0 &&
+        result[0].type === "hunk"
+      ) {
+        sliced.unshift(result[0]);
+      }
 
       applyWordDiffs(sliced);
       return sliced;
