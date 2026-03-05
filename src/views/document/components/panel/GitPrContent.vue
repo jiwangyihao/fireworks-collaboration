@@ -1848,16 +1848,16 @@ const handleMenuAction = async (
                                   class="font-mono font-semibold truncate"
                                   >{{ thread.root.path }}</span
                                 >
-                                <div
+                                <span
                                   v-if="(thread as any).isResolved"
-                                  class="badge badge-success badge-xs ml-2 gap-1"
+                                  class="badge badge-xs badge-success text-success-content font-semibold uppercase ml-2 gap-1"
                                 >
                                   <BaseIcon
                                     icon="ph--check-circle-fill"
                                     size="xs"
                                   />
                                   已解决
-                                </div>
+                                </span>
                               </div>
                               <div class="flex items-center gap-2 shrink-0">
                                 <span class="text-base-content/50">{{

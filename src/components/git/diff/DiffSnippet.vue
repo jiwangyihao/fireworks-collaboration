@@ -72,25 +72,12 @@ const parsedLines = computed(() => {
   }
 
   // Determine selection range for truncation
-  const targetLineStr =
-    props.line !== undefined ? props.line : props.originalLine;
-  const targetStartLineStr =
-    props.startLine !== undefined
-      ? props.startLine
-      : props.originalStartLine !== undefined
-        ? props.originalStartLine
-        : targetLineStr;
-
-  const targetLine =
-    targetLineStr != null ? parseInt(String(targetLineStr), 10) : null;
+  const targetLine = props.line ?? props.originalLine;
   const targetStartLine =
-    targetStartLineStr != null
-      ? parseInt(String(targetStartLineStr), 10)
-      : targetLine;
-
+    props.startLine ?? props.originalStartLine ?? targetLine;
   const startSide = props.startSide || props.side || "RIGHT";
 
-  if (targetLine !== null) {
+  if (targetLine !== undefined && targetLine !== null) {
     let startIdx = -1;
 
     for (let i = 0; i < result.length; i++) {
@@ -102,7 +89,9 @@ const parsedLines = computed(() => {
 
       // Match start
       const matchStart =
-        lineOld === targetStartLine || lineNew === targetStartLine;
+        startSide === "LEFT"
+          ? lineOld === targetStartLine
+          : lineNew === targetStartLine;
 
       if (matchStart) {
         startIdx = i;
@@ -113,16 +102,19 @@ const parsedLines = computed(() => {
     if (startIdx !== -1) {
       // Find end target
       let endIdx = startIdx;
+      const targetEndSide = props.side || "RIGHT";
       for (let i = startIdx; i < result.length; i++) {
         const lineObj = result[i];
         if (lineObj.type === "hunk") continue;
         const lineOld = lineObj.oldLine;
         const lineNew = lineObj.newLine;
-
-        const matchEnd = lineOld === targetLine || lineNew === targetLine;
-
+        const matchEnd =
+          targetEndSide === "LEFT"
+            ? lineOld === targetLine
+            : lineNew === targetLine;
         if (matchEnd) {
           endIdx = i;
+          break;
         }
       }
 
@@ -134,10 +126,6 @@ const parsedLines = computed(() => {
       }
 
       let sliceStart = startIdx;
-      // Also optionally include hunk header if it's the very previous line
-      if (startIdx > 0 && result[startIdx - 1].type === "hunk") {
-        sliceStart = startIdx - 1;
-      }
       let sliceEnd = endIdx;
 
       const sliced = result.slice(sliceStart, sliceEnd + 1);
