@@ -1850,12 +1850,8 @@ const handleMenuAction = async (
                                 >
                                 <span
                                   v-if="(thread as any).isResolved"
-                                  class="badge badge-xs badge-success text-success-content font-semibold uppercase ml-2 gap-1"
+                                  class="badge badge-xs badge-outline text-[10px] text-base-content/70 ml-2 gap-1"
                                 >
-                                  <BaseIcon
-                                    icon="ph--check-circle-fill"
-                                    size="xs"
-                                  />
                                   已解决
                                 </span>
                               </div>
@@ -1916,16 +1912,16 @@ const handleMenuAction = async (
                                 <DiffSnippet
                                   v-if="thread.root.diff_hunk"
                                   :diff-hunk="thread.root.diff_hunk"
-                                  :line="
-                                    thread.root.line ||
-                                    thread.root.original_line
+                                  :line="(thread.root as any).line"
+                                  :start-line="(thread.root as any).start_line"
+                                  :original-line="
+                                    (thread.root as any).original_line
                                   "
-                                  :start-line="
-                                    thread.root.start_line ||
-                                    thread.root.original_start_line
+                                  :original-start-line="
+                                    (thread.root as any).original_start_line
                                   "
-                                  :side="thread.root.side"
-                                  :start-side="thread.root.start_side"
+                                  :side="(thread.root as any).side"
+                                  :start-side="(thread.root as any).start_side"
                                 />
                               </div>
 
