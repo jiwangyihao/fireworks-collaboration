@@ -102,9 +102,7 @@ const parsedLines = computed(() => {
 
       // Match start
       const matchStart =
-        startSide === "LEFT"
-          ? lineOld === targetStartLine
-          : lineNew === targetStartLine;
+        lineOld === targetStartLine || lineNew === targetStartLine;
 
       if (matchStart) {
         startIdx = i;
@@ -115,19 +113,16 @@ const parsedLines = computed(() => {
     if (startIdx !== -1) {
       // Find end target
       let endIdx = startIdx;
-      const targetEndSide = props.side || "RIGHT";
       for (let i = startIdx; i < result.length; i++) {
         const lineObj = result[i];
         if (lineObj.type === "hunk") continue;
         const lineOld = lineObj.oldLine;
         const lineNew = lineObj.newLine;
-        const matchEnd =
-          targetEndSide === "LEFT"
-            ? lineOld === targetLine
-            : lineNew === targetLine;
+
+        const matchEnd = lineOld === targetLine || lineNew === targetLine;
+
         if (matchEnd) {
           endIdx = i;
-          break;
         }
       }
 

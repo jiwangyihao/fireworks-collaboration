@@ -216,12 +216,12 @@ const getSuggestionPatch = (suggestionCode: string) => {
             <input
               v-model="commitMessageTitle"
               type="text"
-              class="input input-bordered w-full text-sm"
+              class="input input-bordered input-xs w-full"
               placeholder="Commit summary"
             />
             <textarea
               v-model="commitMessageBody"
-              class="textarea textarea-bordered w-full text-sm"
+              class="textarea textarea-bordered textarea-xs w-full"
               placeholder="Optional extended description"
               rows="2"
             ></textarea>

@@ -1850,7 +1850,7 @@ const handleMenuAction = async (
                                 >
                                 <div
                                   v-if="(thread as any).isResolved"
-                                  class="badge badge-success badge-xs ml-2 gap-1 px-1.5 h-4 text-[10px] uppercase font-bold text-white shrink-0 mt-[1px]"
+                                  class="badge badge-success badge-xs ml-2 gap-1"
                                 >
                                   <BaseIcon
                                     icon="ph--check-circle-fill"
@@ -2235,7 +2235,7 @@ const handleMenuAction = async (
                                   </div>
                                   <button
                                     v-if="!(thread as any).isResolved"
-                                    class="btn btn-xs btn-outline border-base-content/20 hover:bg-base-200 text-base-content/80 font-normal shrink-0"
+                                    class="btn btn-xs btn-outline border-base-content/30 shrink-0"
                                     @click="handleResolveThread(thread.root)"
                                     :disabled="
                                       resolvingThreads.has(thread.root.id)
@@ -2256,7 +2256,7 @@ const handleMenuAction = async (
                                   </button>
                                   <button
                                     v-else
-                                    class="btn btn-xs btn-outline border-base-content/20 text-base-content/40 font-normal shrink-0 cursor-not-allowed"
+                                    class="btn btn-xs btn-outline border-base-content/20 text-base-content/40 shrink-0 cursor-not-allowed"
                                     disabled
                                   >
                                     <BaseIcon
