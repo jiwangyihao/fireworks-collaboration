@@ -75,9 +75,10 @@ const parsedLines = computed(() => {
   applyWordDiffs(result);
 
   // Determine selection range for truncation
-  const targetLine = props.line ?? props.originalLine;
+  // diff_hunk always corresponds to original_line context. Prefer originalLine!
+  const targetLine = props.originalLine ?? props.line;
   const targetStartLine =
-    props.startLine ?? props.originalStartLine ?? targetLine;
+    props.originalStartLine ?? props.startLine ?? targetLine;
   const startSide = props.startSide || props.side || "RIGHT";
 
   if (targetLine !== undefined && targetLine !== null) {
