@@ -22,7 +22,7 @@ import { useAttachmentUpload } from "@/composables/useAttachmentUpload";
 import { useExternalLink } from "@/composables/useExternalLink";
 import {
   graphqlQuery,
-  getFileContent,
+  getFileContent as githubGetFileContent,
   createOrUpdateFile,
   resolveReviewThread,
   utf8ToBase64,
@@ -112,6 +112,17 @@ const formattedCommentLinesText = computed(() => {
 
 const formatCommentRange = (comment: any) => {
   if (!comment) return "";
+  // Check if it's a file-level comment (subject_type or both lines are null)
+  if (
+    comment.subject_type === "file" ||
+    (comment.original_line === null &&
+      comment.line === null &&
+      comment.original_start_line === null &&
+      comment.start_line === null)
+  ) {
+    return "";
+  }
+
   const endSide = comment.side || "RIGHT";
   const startSide = comment.start_side || endSide;
   const endPrefix = endSide === "LEFT" ? "L" : "R";
@@ -156,9 +167,40 @@ const handleSelectPrFile = async (file: any) => {
     const baseSha = linkedPr.value.base.ref;
     const headSha = linkedPr.value.head.sha;
 
+    const getFileContentWithFallback = async (
+      path: string,
+      revision: string,
+    ) => {
+      // 1. Try local git first
+      let content = await gitStore.getFileContent(path, revision);
+      if (content) return content;
+
+      // 2. Fallback to GitHub API if local failed (likely commit not fetched)
+      if (linkedPr.value && linkedPr.value.base?.repo) {
+        try {
+          const owner = linkedPr.value.base.repo.owner.login;
+          const repo = linkedPr.value.base.repo.name;
+          // Clean up the revision if it has refs/heads/ or just use the SHA
+          const ref = revision;
+          const data = await githubGetFileContent(owner, repo, path, ref);
+          if (data && data.content) {
+            // Remove any whitespace/newlines from base64 content
+            const cleanContent = data.content.replace(/\s/g, "");
+            return base64ToUtf8(cleanContent);
+          }
+        } catch (apiErr) {
+          console.warn(
+            `GitHub API fallback failed for ${path} at ${revision}:`,
+            apiErr,
+          );
+        }
+      }
+      return "";
+    };
+
     if (file.status === "removed") {
       // 删除的文件：只显示原始内容
-      prFileOriginal.value = await gitStore.getFileContent(
+      prFileOriginal.value = await getFileContentWithFallback(
         file.filename,
         baseSha,
       );
@@ -166,21 +208,17 @@ const handleSelectPrFile = async (file: any) => {
     } else if (file.status === "added") {
       // 新增的文件：只显示新内容
       prFileOriginal.value = "";
-      prFileModified.value = await gitStore.getFileContent(
+      prFileModified.value = await getFileContentWithFallback(
         file.filename,
         headSha,
       );
     } else {
       // 修改的文件：显示前后对比
-      try {
-        prFileOriginal.value = await gitStore.getFileContent(
-          file.filename,
-          baseSha,
-        );
-      } catch (e) {
-        prFileOriginal.value = "";
-      }
-      prFileModified.value = await gitStore.getFileContent(
+      prFileOriginal.value = await getFileContentWithFallback(
+        file.filename,
+        baseSha,
+      );
+      prFileModified.value = await getFileContentWithFallback(
         file.filename,
         headSha,
       );
