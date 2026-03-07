@@ -115,10 +115,10 @@ const formatCommentRange = (comment: any) => {
   // Check if it's a file-level comment (subject_type or both lines are null)
   if (
     comment.subject_type === "file" ||
-    (comment.original_line === null &&
-      comment.line === null &&
-      comment.original_start_line === null &&
-      comment.start_line === null)
+    (comment.original_line == null &&
+      comment.line == null &&
+      comment.original_start_line == null &&
+      comment.start_line == null)
   ) {
     return "";
   }
@@ -595,7 +595,12 @@ const handleApplySuggestion = async (
     toast.info("正在获取最新文件内容...");
 
     // 1. 获取 Head分支的当前文件内容和 SHA
-    const fileRes = await getFileContent(headOwner, repo, filePath, headBranch);
+    const fileRes = await githubGetFileContent(
+      headOwner,
+      repo,
+      filePath,
+      headBranch,
+    );
     const currentSha = fileRes.sha;
     const contentUtf8 = base64ToUtf8(fileRes.content);
 
