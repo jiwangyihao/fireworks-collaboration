@@ -27,7 +27,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "cd '$PWD/src-tauri'; car
 ## 代码风格
 - 前端：TypeScript + Vue 3，遵循现有 ESLint/Prettier 设定（已内置 prettier）。
 - 后端：Rust，保持 `clippy` 友好与模块内自测。
-- 命名与结构：与 `doc-archive/TECH_DESIGN_P0.md` 模块划分一致（tasks/http/tls/git/config 等）。
+- 命名与结构：与 `docs/archive/fundamental/design/p0-design.md` 模块划分一致（tasks/http/tls/git/config 等）。
 
 ## 提交规范
 - 语义化简要前缀：`feat|fix|docs|test|chore|refactor(scope): message`
@@ -37,7 +37,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "cd '$PWD/src-tauri'; car
 ## PR 指引
 - 勾选/说明影响的模块与测试范围。
 - 新增公共行为时，请附最小单元测试与/或更新手动验收脚本。
-- 链接相关设计章节（`doc/TECH_DESIGN*.md`）。
+- 链接相关设计章节（`docs/fundamental/design/*.md` 与 `docs/editor/design/*.md`）。
 
 ## 安全注意事项
 - 不要将真实 Token 写入样例/日志；`Authorization` 会自动脱敏为 `REDACTED`。

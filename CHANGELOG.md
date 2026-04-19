@@ -32,7 +32,7 @@ The first consolidated release that brings every planned capability together.
 ### Operational Notes
 
 - 默认配置启用 IP 池、Fake SNI、凭证安全与基础观测，代理/工作区/导出需按需开启。
-- 回退路径按“观测→协作→网络→安全”顺序逐层关闭即可回归最小 clone/fetch 基线，详见 `doc/IMPLEMENTATION_OVERVIEW.md` 的回退章节。
+- 回退路径按“观测→协作→网络→安全”顺序逐层关闭即可回归最小 clone/fetch 基线，详见 `docs/fundamental/reference/implementation-overview.md` 的回退章节。
 
 ## v0.9.0 (2025-10-07)
 
@@ -81,4 +81,4 @@ The first consolidated release that brings every planned capability together.
 
 ---
 
-> 详细的设计、阶段性报告与历史记录已迁移至 `doc-archive/` 与 `doc/` 各类 handoff 文档，以便追溯具体实现细节。
+> 历史设计与验收记录已迁移到 `docs/archive/fundamental/`，当前能力设计与交接请从 `docs/README.md` 进入。

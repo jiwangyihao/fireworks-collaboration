@@ -18,7 +18,7 @@ Fireworks Collaboration 是一款基于 Tauri + Vue 3 + TypeScript 的桌面应�
 - **可观测性**：事件桥接、窗口聚合、可配置导出、分层降级、指标面板（前端 UI）、Soak 报告与阈值评估。
 - **开发与测试支撑**：统一 DSL 测试框架、属性测试、覆盖率工具、Soak 与基准测试脚本、可复制的手工验收脚本。 
 
-详细设计与交接文档位于 `doc/` 目录，按能力域提供技术方案、验收报告与操作指南。
+详细设计与交接文档位于 `docs/` 目录，按能力域提供当前设计、交接资料与历史记录导航。
 
 ## 构建与运行（Windows / PowerShell）
 
@@ -35,7 +35,7 @@ pnpm dev
 pnpm tauri dev
 ```
 
-默认配置位于 `config/`，可复制 `.example` 文件后按需修改。运行期间的配置热更新规则请参考 `doc/IMPLEMENTATION_OVERVIEW.md` 与对应模块交接文档。
+默认配置位于 `config/`，可复制 `.example` 文件后按需修改。运行期间的配置热更新规则请参考 `docs/fundamental/reference/implementation-overview.md` 与对应模块交接文档。
 
 ## 测试
 
@@ -50,7 +50,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "cd '$PWD/src-tauri'; car
 powershell -NoProfile -ExecutionPolicy Bypass -Command "cd '$PWD/src-tauri'; cargo bench"
 ```
 
-所有现有用例应保持通过。更多测试矩阵、Soak 流程与手工验收脚本请参考 `doc/TESTS_REFACTOR_HANDOFF.md` 与 `doc-archive/MANUAL_TESTS.md`。
+所有现有用例应保持通过。更多测试矩阵、Soak 流程与手工验收脚本请参考 `docs/fundamental/handoffs/tests-refactor-handoff.md` 与 `docs/archive/fundamental/reference/manual-tests.md`。
 
 ## 开发调试工具
 
@@ -67,12 +67,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "cd '$PWD/src-tauri'; car
 
 ## 文档导航
 
-- `doc/IMPLEMENTATION_OVERVIEW.md`：全量实现概览、架构与运维指引。
-- `doc/TECH_DESIGN_*.md`：能力域设计文档。
-- `doc/*_IMPLEMENTATION_HANDOFF.md`：交接说明与回退策略。
-- `doc/P*_SECURITY_AUDIT_REPORT.md` / `doc/*_ACCEPTANCE_REPORT.md`：安全与准入评审。
-- `doc/TESTS_REFACTOR_HANDOFF.md`：测试组织、DSL 与矩阵说明。
-- `doc-archive/`：历史设计与手工验收脚本。
+- `docs/fundamental/reference/implementation-overview.md`：全量实现概览、架构与运维指引。
+- `docs/fundamental/design/`：基础能力、网络传输与测试重构等设计文档。
+- `docs/fundamental/handoffs/`：基础能力交接说明、回退策略与阶段收尾材料。
+- `docs/editor/design/`：编辑器阶段设计与发展计划。
+- `docs/editor/handoffs/`：编辑器实现交接与回退说明。
+- `docs/archive/fundamental/`：历史设计、历史交接与手工验收资料。
+- `docs/README.md`：`docs/` 命名空间统一入口。
+- 其他活动技术文档：`src-tauri/COVERAGE.md`、`src-tauri/MUTATION_TESTING.md`、`src-tauri/soak/README.md`。
 
 ## 开发环境建议
 
@@ -80,6 +82,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "cd '$PWD/src-tauri'; car
 - 代码风格：Rust 使用 `cargo fmt`，前端遵循项目内 ESLint/Prettier 配置。
 - 提交规范：遵循 Conventional Commits（中文描述），例如 `feat: 添加工作区批量调度`。
 
-如需了解具体模块的实现或调试步骤，可继续阅读 `doc/IMPLEMENTATION_OVERVIEW.md` 及对应的 handoff 文档。
+如需了解具体模块的实现或调试步骤，可从 `docs/README.md` 进入，并优先阅读 `docs/fundamental/reference/implementation-overview.md`。
 
 
