@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 // Mock child components
-vi.mock("../../../components/developer-tools/CredentialForm.vue", () => ({
+vi.mock("@/views/developer-tools/components/CredentialForm.vue", () => ({
   default: {
     name: "CredentialForm",
     template: '<div class="mock-credential-form"></div>',
@@ -18,7 +18,7 @@ vi.mock("../../../components/developer-tools/CredentialForm.vue", () => ({
   },
 }));
 
-vi.mock("../../../components/developer-tools/CredentialList.vue", () => ({
+vi.mock("@/views/developer-tools/components/CredentialList.vue", () => ({
   default: {
     name: "CredentialList",
     template: '<div class="mock-credential-list"></div>',
@@ -26,7 +26,7 @@ vi.mock("../../../components/developer-tools/CredentialList.vue", () => ({
   },
 }));
 
-vi.mock("../../../components/developer-tools/MasterPasswordDialog.vue", () => ({
+vi.mock("@/views/developer-tools/components/MasterPasswordDialog.vue", () => ({
   default: {
     name: "MasterPasswordDialog",
     template: '<div class="mock-master-password-dialog"></div>',
@@ -35,7 +35,7 @@ vi.mock("../../../components/developer-tools/MasterPasswordDialog.vue", () => ({
   },
 }));
 
-vi.mock("../../../components/developer-tools/ConfirmDialog.vue", () => ({
+vi.mock("@/views/developer-tools/components/ConfirmDialog.vue", () => ({
   default: {
     name: "ConfirmDialog",
     template:
@@ -46,6 +46,11 @@ vi.mock("../../../components/developer-tools/ConfirmDialog.vue", () => ({
 }));
 
 describe("CredentialView.vue", () => {
+  const findCleanupConfirmDialog = (wrapper: any) =>
+    wrapper
+      .findAllComponents({ name: "ConfirmDialog" })
+      .find((dialog: any) => dialog.props("title") === "清理过期凭证");
+
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
@@ -254,7 +259,9 @@ describe("CredentialView.vue", () => {
         .find((btn) => btn.text().includes("清理过期凭证"));
       await cleanupButton?.trigger("click");
 
-      expect(wrapper.find(".mock-confirm-dialog").exists()).toBe(true);
+      const dialog = findCleanupConfirmDialog(wrapper);
+      expect(dialog).toBeDefined();
+      expect(dialog?.props("show")).toBe(true);
     });
 
     it("应该在确认对话框中显示正确的消息", async () => {
@@ -290,7 +297,8 @@ describe("CredentialView.vue", () => {
       await cleanupButton?.trigger("click");
       await wrapper.vm.$nextTick();
 
-      const dialog = wrapper.findComponent({ name: "ConfirmDialog" });
+      const dialog = findCleanupConfirmDialog(wrapper);
+      expect(dialog).toBeDefined();
       expect(dialog.props("title")).toBe("清理过期凭证");
       // The message should mention expired credentials and warning text
       const message = dialog.props("message") as string;
@@ -313,7 +321,8 @@ describe("CredentialView.vue", () => {
         .find((btn) => btn.text().includes("清理过期凭证"));
       await cleanupButton?.trigger("click");
 
-      const dialog = wrapper.findComponent({ name: "ConfirmDialog" });
+      const dialog = findCleanupConfirmDialog(wrapper);
+      expect(dialog).toBeDefined();
       expect(dialog.props("variant")).toBe("warning");
     });
 
@@ -335,7 +344,9 @@ describe("CredentialView.vue", () => {
       await cleanupButton?.trigger("click");
 
       // Confirm cleanup
-      const confirmButton = wrapper.find(".mock-confirm-dialog button");
+      const dialog = findCleanupConfirmDialog(wrapper);
+      expect(dialog).toBeDefined();
+      const confirmButton = dialog!.find("button");
       await confirmButton.trigger("click");
       await flushPromises();
 
@@ -360,10 +371,12 @@ describe("CredentialView.vue", () => {
       await cleanupButton?.trigger("click");
 
       // Cancel
-      const cancelButton = wrapper.findAll(".mock-confirm-dialog button")[1];
+      const dialog = findCleanupConfirmDialog(wrapper);
+      expect(dialog).toBeDefined();
+      const cancelButton = dialog!.findAll("button")[1];
       await cancelButton.trigger("click");
 
-      expect(wrapper.find(".mock-confirm-dialog").exists()).toBe(false);
+      expect(dialog?.props("show")).toBe(false);
     });
 
     it("应该在清理失败时不显示成功消息", async () => {
@@ -385,7 +398,9 @@ describe("CredentialView.vue", () => {
         .find((btn) => btn.text().includes("清理过期凭证"));
       await cleanupButton?.trigger("click");
 
-      const confirmButton = wrapper.find(".mock-confirm-dialog button");
+      const dialog = findCleanupConfirmDialog(wrapper);
+      expect(dialog).toBeDefined();
+      const confirmButton = dialog!.find("button");
       await confirmButton.trigger("click");
       await flushPromises();
 

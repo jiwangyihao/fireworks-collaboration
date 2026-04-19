@@ -7,7 +7,7 @@ import { createTestingPinia } from "@pinia/testing";
 import { nextTick } from "vue";
 
 // Mock API
-vi.mock("../../../api/vitepress", () => ({
+vi.mock("@/api/vitepress", () => ({
   startDevServer: vi.fn(),
   stopDevServer: vi.fn(),
 }));

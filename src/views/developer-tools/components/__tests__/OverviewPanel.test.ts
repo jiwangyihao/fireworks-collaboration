@@ -1,5 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import EmptyState from "@/components/feedback/EmptyState.vue";
 import OverviewPanel from "@/views/developer-tools/components/observability/OverviewPanel.vue";
 import type { MetricsSnapshot } from "@/api/metrics";
 
@@ -132,8 +133,10 @@ describe("OverviewPanel", () => {
       },
     });
 
-    const empty = wrapper.find(".empty-state");
+    const empty = wrapper.findComponent(EmptyState);
     expect(empty.exists()).toBe(true);
-    expect(empty.text()).toContain("暂无指标数据");
+    expect(empty.props("title")).toBe("暂无指标数据");
+    expect(wrapper.text()).toContain("📭");
+    expect(wrapper.text()).toContain("暂无指标数据");
   });
 });

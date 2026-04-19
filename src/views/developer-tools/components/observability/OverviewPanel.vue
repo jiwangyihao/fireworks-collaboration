@@ -126,7 +126,7 @@ const alertsDisplay = computed(() => formatNumber(alertsTotal.value));
     >
       <span>加载指标失败：{{ error }}</span>
     </div>
-    <EmptyState v-else-if="showEmpty" message="暂无指标数据" />
+    <EmptyState v-else-if="showEmpty" title="暂无指标数据" />
     <div v-else class="overview-panel__content flex flex-col gap-6">
       <div
         class="overview-panel__meta flex items-center gap-3 text-xs text-base-content/60"

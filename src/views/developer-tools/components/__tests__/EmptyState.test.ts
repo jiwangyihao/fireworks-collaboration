@@ -6,30 +6,39 @@ describe("EmptyState (observability)", () => {
   describe("rendering", () => {
     it("renders the component", () => {
       const wrapper = mount(EmptyState);
-      expect(wrapper.find(".empty-state").exists()).toBe(true);
+      expect(wrapper.classes()).toContain("text-center");
+      expect(wrapper.classes()).toContain("py-6");
     });
 
-    it("renders default message when no props provided", () => {
+    it("renders the default empty-state content when no props are provided", () => {
       const wrapper = mount(EmptyState);
-      expect(wrapper.text()).toBe("暂无可展示的数据");
+      expect(wrapper.text()).toContain("📭");
+      expect(wrapper.find("p.text-sm").exists()).toBe(false);
+      expect(wrapper.find("p.text-xs").exists()).toBe(false);
     });
 
-    it("renders custom message when provided", () => {
+    it("renders custom title and description props", () => {
       const wrapper = mount(EmptyState, {
-        props: { message: "No data available" },
+        props: {
+          title: "No data available",
+          description: "Try adjusting the current filters",
+        },
       });
-      expect(wrapper.text()).toBe("No data available");
+
+      expect(wrapper.find("p.text-sm").text()).toBe("No data available");
+      expect(wrapper.find("p.text-xs").text()).toBe(
+        "Try adjusting the current filters"
+      );
     });
   });
 
   describe("styling", () => {
-    it("has correct styling classes", () => {
-      const wrapper = mount(EmptyState);
-      const el = wrapper.find(".empty-state");
-      expect(el.classes()).toContain("flex");
-      expect(el.classes()).toContain("min-h-24");
-      expect(el.classes()).toContain("items-center");
-      expect(el.classes()).toContain("justify-center");
+    it("renders a custom icon prop", () => {
+      const wrapper = mount(EmptyState, {
+        props: { icon: "🔍" },
+      });
+
+      expect(wrapper.text()).toContain("🔍");
     });
   });
 });

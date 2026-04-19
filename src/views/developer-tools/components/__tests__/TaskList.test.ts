@@ -5,7 +5,7 @@ import TaskList from "@/views/developer-tools/components/TaskList.vue";
 import { useTasksStore } from "@/stores/tasks";
 
 // Mock the API functions
-vi.mock("../../../api/tasks", () => ({
+vi.mock("@/api/tasks", () => ({
   listTasks: vi.fn().mockResolvedValue([]),
   startSleepTask: vi.fn().mockResolvedValue(undefined),
   cancelTask: vi.fn().mockResolvedValue(undefined),

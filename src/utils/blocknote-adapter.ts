@@ -5,6 +5,7 @@
  */
 
 import type { Block as InternalBlock, InlineContent } from "@/types/block";
+import { markdownToBlocks } from "@/utils/markdown-to-blocks";
 
 // BlockNote Block 类型（简化版，避免直接依赖 @blocknote/core 的复杂泛型）
 interface BlockNoteBlock {
@@ -862,8 +863,6 @@ export function blockNoteToInternal(blocks: BlockNoteBlock[]): InternalBlock[] {
 export async function loadMarkdownToEditor(
   markdown: string
 ): Promise<BlockNoteBlock[]> {
-  // 使用 E0 的转换器
-  const { markdownToBlocks } = await import("@/utils/markdown-to-blocks");
   const internalBlocks = markdownToBlocks(markdown);
   return internalToBlockNote(internalBlocks);
 }
