@@ -22,6 +22,7 @@ const props = withDefaults(
     previewTheme?: string;
     editorId?: string;
     enableAi?: boolean;
+    aiDisabled?: boolean;
     aiLoading?: boolean;
     aiStatus?: string;
     enableSuggestion?: boolean;
@@ -37,6 +38,7 @@ const props = withDefaults(
     previewTheme: "github",
     editorId: "pr-editor",
     enableAi: false,
+    aiDisabled: false,
     aiLoading: false,
     aiStatus: "",
     enableSuggestion: false,
@@ -225,7 +227,7 @@ const { handleLinkClick } = useExternalLink();
         <div v-if="enableAi" class="inline-flex items-center px-1">
           <button
             class="btn btn-xs btn-outline border-base-content/30"
-            :disabled="aiLoading"
+            :disabled="aiLoading || aiDisabled"
             @click="emit('ai-generate')"
           >
             <span v-if="aiLoading" class="flex items-center gap-1">

@@ -15,7 +15,25 @@ import ContextMenu from "@/components/menu/ContextMenu.vue";
 import MenuItem from "@/components/menu/MenuItem.vue";
 import SubMenu from "@/components/menu/SubMenu.vue";
 import DropdownMenu from "@/components/menu/DropdownMenu.vue";
-import { formatCommitMessage, parseCommitMessage } from "@/utils/ai";
+import {
+  formatCommitMessage,
+  parseCommitMessage,
+} from "@/utils/commit-message";
+
+const SHARED_AI_REASON_MESSAGES: Record<string, string> = {
+  disabled_no_embedded_seed: "当前构建未内置共享 AI 凭证",
+  disabled_requires_non_interactive_store:
+    "当前凭证存储需要交互解锁，无法使用共享通道",
+  unavailable_sync_failed: "共享 AI 凭证同步失败，请稍后重试",
+};
+
+const formatSharedAiUnavailableReason = (reason: string | null) => {
+  if (!reason) {
+    return "请联系维护者检查共享 AI 配置";
+  }
+
+  return SHARED_AI_REASON_MESSAGES[reason] || reason;
+};
 
 const gitStore = useGitStore();
 const toast = useToastStore();
@@ -73,6 +91,10 @@ const discardAllMode = ref(false); // true = discard all, false = discard single
 const isAiGenerating = computed(() => gitStore.aiGenerating);
 const aiGeneratingStatus = computed(
   () => gitStore.aiGeneratingStatus || "生成中...",
+);
+const sharedAiUnavailable = computed(() => gitStore.sharedAiAvailable === false);
+const sharedAiUnavailableReason = computed(() =>
+  formatSharedAiUnavailableReason(gitStore.sharedAiReason),
 );
 
 // Methods
@@ -310,6 +332,10 @@ const handleCommit = async () => {
 };
 
 const generateAiMessage = async (e?: MouseEvent) => {
+  if (sharedAiUnavailable.value) {
+    return;
+  }
+
   let customRepo: string | undefined;
   let customDiff: string | undefined;
 
@@ -683,7 +709,7 @@ onMounted(() => {
         <button
           class="btn btn-xs btn-outline border-base-content/30 flex-1"
           @click="generateAiMessage"
-          :disabled="isAiGenerating"
+          :disabled="isAiGenerating || sharedAiUnavailable"
         >
           <span v-if="isAiGenerating" class="flex items-center gap-1">
             <span class="loading loading-spinner loading-xs"></span>
@@ -704,6 +730,12 @@ onMounted(() => {
           提交到 {{ gitStore.currentBranch }}
         </button>
       </div>
+      <p
+        v-if="sharedAiUnavailable"
+        class="mt-2 text-[11px] leading-4 text-warning"
+      >
+        共享通道暂不可用：{{ sharedAiUnavailableReason }}
+      </p>
     </div>
   </div>
 

@@ -1,5 +1,6 @@
 //! Commands module - Re-exports all Tauri command handlers.
 
+pub mod ai;
 pub mod config;
 pub mod credential;
 pub mod git;
@@ -15,6 +16,7 @@ pub mod vitepress;
 pub mod workspace;
 
 // Re-export all command functions
+pub use ai::{generate_commit_message, generate_pr_description, get_shared_ai_status};
 pub use config::{
     check_tool_version, export_team_config_template, get_config, greet,
     import_team_config_template, set_config,

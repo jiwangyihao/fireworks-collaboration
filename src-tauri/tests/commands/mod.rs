@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod config;
 pub mod credential;
 pub mod credential_commands_integration;

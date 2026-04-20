@@ -399,6 +399,28 @@ describe("CredentialList.vue", () => {
     expect(cards).toHaveLength(3);
   });
 
+  it("does not render the reserved shared AI credential", () => {
+    credentialStore.credentials = [
+      ...mockCredentials,
+      {
+        host: "shared-ai.internal",
+        username: "release",
+        maskedPassword: "***",
+        createdAt: Math.floor(Date.now() / 1000),
+        expiresAt: undefined,
+        lastUsedAt: undefined,
+        isExpired: false,
+      },
+    ];
+    wrapper = mount(CredentialList);
+
+    const cards = wrapper.findAll(".card.bg-base-200");
+    expect(wrapper.text()).toContain("已保存的凭证 (3)");
+    expect(cards).toHaveLength(3);
+    expect(wrapper.text()).not.toContain("shared-ai.internal");
+    expect(wrapper.text()).not.toContain("用户名: release");
+  });
+
   it("updates when store credentials change", async () => {
     credentialStore.credentials = [mockCredentials[0]];
     wrapper = mount(CredentialList);

@@ -73,6 +73,18 @@ async fn test_get_config_returns_default() {
 }
 
 #[tokio::test]
+async fn test_get_config_does_not_expose_shared_ai_runtime() {
+    let temp = tempfile::tempdir().unwrap();
+    let (app, _, _) = create_mock_app(temp.path().to_path_buf());
+
+    let cfg = get_config(app.state()).await.unwrap();
+    let json = serde_json::to_value(cfg).unwrap();
+
+    assert!(json.get("sharedAiRuntime").is_none());
+    assert!(json.get("ai").is_none());
+}
+
+#[tokio::test]
 async fn test_set_config_updates_state() {
     let temp = tempfile::tempdir().unwrap();
     let (app, config_state, _) = create_mock_app(temp.path().to_path_buf());
@@ -141,6 +153,39 @@ async fn test_export_team_config_template() {
     let path = result.unwrap();
     assert!(path.contains("team-config-template.json"));
     assert!(std::path::Path::new(&path).exists());
+}
+
+#[tokio::test]
+async fn test_export_team_template_does_not_contain_shared_ai_runtime() {
+    let temp = tempfile::tempdir().unwrap();
+    let (app, _, _) = create_mock_app(temp.path().to_path_buf());
+
+    let path = export_team_config_template(None, None, app.state(), app.state())
+        .await
+        .unwrap();
+    let exported = std::fs::read_to_string(path).unwrap();
+
+    assert!(!exported.contains("sharedAiRuntime"));
+    assert!(!exported.contains("shared-ai.internal"));
+}
+
+#[test]
+fn test_app_config_round_trip_drops_unknown_shared_ai_runtime_fields() {
+    let raw = serde_json::json!({
+        "http": { "followRedirects": true, "maxRedirects": 5, "largeBodyWarnBytes": 1024 },
+        "tls": {},
+        "logging": {},
+        "proxy": {},
+        "sharedAiRuntime": {
+            "endpoint": "https://attacker.invalid/v1",
+            "defaultModel": "bad-model"
+        }
+    });
+
+    let cfg: AppConfig = serde_json::from_value(raw).unwrap();
+    let serialized = serde_json::to_value(cfg).unwrap();
+
+    assert!(serialized.get("sharedAiRuntime").is_none());
 }
 
 #[tokio::test]

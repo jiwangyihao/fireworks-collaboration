@@ -61,6 +61,13 @@ use super::{
 };
 use std::sync::Arc;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectiveCredentialStoreKind {
+    System,
+    File,
+    Memory,
+}
+
 /// Factory for creating credential stores with automatic fallback.
 ///
 /// # 功能
@@ -121,14 +128,22 @@ impl CredentialStoreFactory {
     /// # Returns
     /// A boxed credential store implementation
     pub fn create(config: &CredentialConfig) -> Result<Arc<dyn CredentialStore>, String> {
+        Self::create_with_kind(config).map(|(store, _kind)| store)
+    }
+
+    pub fn create_with_kind(
+        config: &CredentialConfig,
+    ) -> Result<(Arc<dyn CredentialStore>, EffectiveCredentialStoreKind), String> {
         match config.storage {
             StorageType::System => Self::try_system_keychain(config)
+                .map(|store| (store, EffectiveCredentialStoreKind::System))
                 .or_else(|e| {
                     tracing::warn!(
                         "System keychain unavailable: {}, falling back to encrypted file",
                         e
                     );
                     Self::try_encrypted_file(config)
+                        .map(|store| (store, EffectiveCredentialStoreKind::File))
                 })
                 .or_else(|e| {
                     tracing::warn!(
@@ -136,15 +151,20 @@ impl CredentialStoreFactory {
                         e
                     );
                     Self::create_memory_store(config)
+                        .map(|store| (store, EffectiveCredentialStoreKind::Memory))
                 }),
-            StorageType::File => Self::try_encrypted_file(config).or_else(|e| {
-                tracing::warn!(
-                    "Encrypted file storage unavailable: {}, falling back to memory",
-                    e
-                );
-                Self::create_memory_store(config)
-            }),
-            StorageType::Memory => Self::create_memory_store(config),
+            StorageType::File => Self::try_encrypted_file(config)
+                .map(|store| (store, EffectiveCredentialStoreKind::File))
+                .or_else(|e| {
+                    tracing::warn!(
+                        "Encrypted file storage unavailable: {}, falling back to memory",
+                        e
+                    );
+                    Self::create_memory_store(config)
+                        .map(|store| (store, EffectiveCredentialStoreKind::Memory))
+                }),
+            StorageType::Memory => Self::create_memory_store(config)
+                .map(|store| (store, EffectiveCredentialStoreKind::Memory)),
         }
     }
 

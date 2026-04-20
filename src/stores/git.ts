@@ -1,11 +1,12 @@
 import { defineStore } from "pinia";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  generateCommitMessage,
-  generatePrDescription,
-  aiService,
-  type StructuredCommitMessage,
-} from "@/utils/ai";
+  generateAiCommitMessage as requestAiCommitMessage,
+  generateAiPrDescription as requestAiPrDescription,
+  getSharedAiStatus,
+} from "@/api/ai";
+import { recordTokenUsage } from "@/utils/token-tracker";
+import type { StructuredCommitMessage } from "@/utils/git-types";
 
 import { useWorkspaceStore } from "@/stores/workspace";
 import {
@@ -282,6 +283,8 @@ export const useGitStore = defineStore("git", {
     // E3.2: PR & Sync State
     prStatus: null as PrInfo | null,
     syncStatus: { ahead: 0, behind: 0 },
+    sharedAiAvailable: null as boolean | null,
+    sharedAiReason: null as string | null,
     activeTab: "changes" as "changes" | "history" | "pr",
 
     // E3.2: Detailed History
@@ -348,28 +351,40 @@ export const useGitStore = defineStore("git", {
       const wsStore = useWorkspaceStore();
       const root = wsStore.activeRoot;
       if (!root) {
-        aiService.clearContext();
+        this.sharedAiAvailable = null;
+        this.sharedAiReason = null;
         return;
       }
 
       this.loading = true;
       try {
-        // Parallel refresh: Status + PR Check (if panel open)
-        const [status] = await Promise.all([
+        const [statusResult, sharedAiStatusResult] = await Promise.allSettled([
           invoke<RepoStatus>("git_repo_status", { dest: root }),
-          // We could fetch PRs here, but let's do it on tab switch or specific action to save API calls
+          getSharedAiStatus(),
         ]);
+
+        if (statusResult.status === "rejected") {
+          throw statusResult.reason;
+        }
+
+        const status = statusResult.value;
         this.status = status;
         this.syncStatus = {
           ahead: status.ahead,
           behind: status.behind,
         };
 
-        // Set AI context for automatic token tracking
-        aiService.setContext(root, status.currentBranch || "unknown");
+        if (sharedAiStatusResult.status === "fulfilled") {
+          this.sharedAiAvailable = sharedAiStatusResult.value.available;
+          this.sharedAiReason = sharedAiStatusResult.value.reason;
+        } else {
+          this.sharedAiAvailable = null;
+          this.sharedAiReason = null;
+        }
       } catch (e: any) {
         this.error = String(e);
-        aiService.clearContext();
+        this.sharedAiAvailable = null;
+        this.sharedAiReason = null;
       } finally {
         this.loading = false;
       }
@@ -1192,58 +1207,39 @@ export const useGitStore = defineStore("git", {
     async generateAiPrDescription(context?: string) {
       if (!this.branchComparison?.commits.length) return;
 
+      const wsStore = useWorkspaceStore();
+      const root = wsStore.activeRoot;
+      const branch = this.status?.currentBranch ?? "unknown";
       this.aiPrGenerating = true;
-      this.aiPrGeneratingStatus = "准备中...";
-
-      // Debounce logic for status updates (same as commit message generation)
-      let pendingStatus: string | null = null;
-      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-      const DEBOUNCE_MS = 300;
-
-      const updateStatus = (status: string) => {
-        pendingStatus = status;
-
-        // Streaming mode: bypass debounce for real-time token count updates
-        const isStreamingUpdate =
-          status.includes("输出中:") ||
-          status.includes("思考中:") ||
-          status.includes("tokens");
-
-        if (isStreamingUpdate) {
-          if (debounceTimer) {
-            clearTimeout(debounceTimer);
-            debounceTimer = null;
-          }
-          this.aiPrGeneratingStatus = status;
-          return;
-        }
-
-        if (!debounceTimer) {
-          this.aiPrGeneratingStatus = status;
-          debounceTimer = setTimeout(() => {
-            if (pendingStatus && pendingStatus !== this.aiPrGeneratingStatus) {
-              this.aiPrGeneratingStatus = pendingStatus;
-            }
-            debounceTimer = null;
-          }, DEBOUNCE_MS);
-        }
-      };
+      this.aiPrGeneratingStatus = "生成 PR 描述...";
 
       try {
-        // Context is already set by refresh() - no need to set it here
-        const result = await generatePrDescription(
-          this.branchComparison.commits,
-          context,
-          updateStatus,
-        );
+        const commits = this.branchComparison.commits
+          .map((commit) => commit?.commit?.message || commit?.message || "")
+          .filter((message): message is string => Boolean(message.trim()));
 
-        this.draftPrMetadata.title = result.title;
-        this.draftPrMetadata.body = result.body;
+        if (commits.length === 0) return;
+
+        const result = await requestAiPrDescription({ commits, context });
+        const { usage, title, body } = result;
+
+        this.draftPrMetadata.title = title;
+        this.draftPrMetadata.body = body;
+
+        if (root) {
+          recordTokenUsage(
+            root,
+            branch,
+            usage.promptTokens,
+            usage.completionTokens,
+            usage.model,
+            "pr_description",
+          );
+        }
       } catch (e) {
         console.error("Failed to generate AI PR description:", e);
         this.error = "AI 生成失败，请重试";
       } finally {
-        // Don't clear context here - it's managed by refresh()
         this.aiPrGenerating = false;
         this.aiPrGeneratingStatus = "";
       }
@@ -1255,50 +1251,11 @@ export const useGitStore = defineStore("git", {
     ): Promise<StructuredCommitMessage | undefined> {
       const wsStore = useWorkspaceStore();
       const root = customRepoPath || wsStore.activeRoot; // Use custom path if provided
+      const branch = this.status?.currentBranch ?? "unknown";
       if (!root && !customDiff) return;
 
       this.aiGenerating = true;
       this.aiGeneratingStatus = "收集 Diff...";
-
-      // Trailing debounce: always show the latest status, but throttle updates
-      // Exception: streaming token counts bypass debounce for real-time updates
-      let pendingStatus: string | null = null;
-      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-      const DEBOUNCE_MS = 300;
-
-      const updateStatus = (status: string) => {
-        pendingStatus = status; // Always record the latest status
-
-        // Streaming mode: bypass debounce for real-time token count updates
-        const isStreamingUpdate =
-          status.includes("输出中:") ||
-          status.includes("思考中:") ||
-          status.includes("思考:") ||
-          status.includes("tokens");
-
-        if (isStreamingUpdate) {
-          // Immediately update for streaming, clear any pending timer
-          if (debounceTimer) {
-            clearTimeout(debounceTimer);
-            debounceTimer = null;
-          }
-          this.aiGeneratingStatus = status;
-          return;
-        }
-
-        if (!debounceTimer) {
-          // No timer running, update immediately and start timer
-          this.aiGeneratingStatus = status;
-          debounceTimer = setTimeout(() => {
-            // Timer expired, update to latest pending status if different
-            if (pendingStatus && pendingStatus !== this.aiGeneratingStatus) {
-              this.aiGeneratingStatus = pendingStatus;
-            }
-            debounceTimer = null;
-          }, DEBOUNCE_MS);
-        }
-        // If timer is running, pendingStatus is recorded and will be applied when timer expires
-      };
 
       try {
         let diff = customDiff;
@@ -1317,15 +1274,27 @@ export const useGitStore = defineStore("git", {
           throw new Error("No staged changes to generate commit message for.");
         }
 
-        updateStatus("解析 Diff 结构...");
+        this.aiGeneratingStatus = "生成提交信息...";
 
-        // Context is already set by refresh() - no need to set it here
-        return await generateCommitMessage(diff, updateStatus);
+        const result = await requestAiCommitMessage({ diff });
+        const { usage, ...message } = result;
+
+        if (root) {
+          recordTokenUsage(
+            root,
+            branch,
+            usage.promptTokens,
+            usage.completionTokens,
+            usage.model,
+            "commit_message",
+          );
+        }
+
+        return message;
       } catch (e: any) {
         this.error = String(e);
         throw e;
       } finally {
-        // Don't clear context here - it's managed by refresh()
         this.aiGenerating = false;
         this.aiGeneratingStatus = "";
       }

@@ -22,6 +22,16 @@ import {
   isExpiringSoon,
 } from "@/api/credential";
 
+const SHARED_AI_INTERNAL_HOST = "shared-ai.internal";
+const SHARED_AI_INTERNAL_USERNAME = "release";
+
+function isReservedSharedAiCredential(credential: CredentialInfo) {
+  return (
+    credential.host === SHARED_AI_INTERNAL_HOST &&
+    credential.username === SHARED_AI_INTERNAL_USERNAME
+  );
+}
+
 export const useCredentialStore = defineStore("credential", {
   state: () => ({
     /**
@@ -55,9 +65,9 @@ export const useCredentialStore = defineStore("credential", {
      * Get credentials sorted by creation time (newest first)
      */
     sortedCredentials: (state) => {
-      return [...(state.credentials || [])].sort(
-        (a, b) => b.createdAt - a.createdAt
-      );
+      return [...(state.credentials || [])]
+        .filter((credential) => !isReservedSharedAiCredential(credential))
+        .sort((a, b) => b.createdAt - a.createdAt);
     },
 
     /**

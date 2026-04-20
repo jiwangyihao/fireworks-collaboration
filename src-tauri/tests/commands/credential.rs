@@ -7,10 +7,15 @@ use tauri::{Assets, Manager};
 use tauri_utils::assets::{AssetKey, CspHash};
 
 use fireworks_collaboration_lib::app::commands::credential::*;
+use fireworks_collaboration_lib::app::types::SharedEffectiveCredentialStoreKind;
+use fireworks_collaboration_lib::core::ai::runtime::{
+    SHARED_AI_INTERNAL_HOST, SHARED_AI_INTERNAL_USERNAME,
+};
 use fireworks_collaboration_lib::core::credential::{
     audit::AuditLogger,
     config::{CredentialConfig, StorageType},
-    Credential,
+    factory::EffectiveCredentialStoreKind,
+    Credential, OperationType,
 };
 
 // Include MockAssets definition
@@ -31,33 +36,37 @@ impl<R: tauri::Runtime> Assets<R> for MockAssets {
 fn create_mock_app() -> (
     tauri::App<tauri::test::MockRuntime>,
     SharedCredentialFactory,
+    SharedEffectiveCredentialStoreKind,
     SharedAuditLogger,
 ) {
     let factory: SharedCredentialFactory = Arc::new(Mutex::new(None));
+    let effective_kind: SharedEffectiveCredentialStoreKind =
+        Arc::new(Mutex::new(EffectiveCredentialStoreKind::Memory));
     let audit_logger = Arc::new(Mutex::new(AuditLogger::new(false))); // Memory mode audit
 
     let context = tauri::test::mock_context(MockAssets);
 
     let app = tauri::test::mock_builder()
         .manage::<SharedCredentialFactory>(factory.clone())
+        .manage::<SharedEffectiveCredentialStoreKind>(effective_kind.clone())
         .manage::<SharedAuditLogger>(audit_logger.clone())
         .build(context)
         .expect("Failed to build mock app");
 
-    (app, factory, audit_logger)
+    (app, factory, effective_kind, audit_logger)
 }
 
 /// Helper to initialize store with memory backend
 async fn init_store(app: &tauri::App<tauri::test::MockRuntime>) {
     let config = CredentialConfig::default().with_storage(StorageType::Memory);
-    set_master_password("test".to_string(), config, app.state())
+    set_master_password("test".to_string(), config, app.state(), app.state())
         .await
         .unwrap();
 }
 
 #[tokio::test]
 async fn test_set_master_password_init() {
-    let (app, factory, _) = create_mock_app();
+    let (app, factory, _, _) = create_mock_app();
 
     let config = CredentialConfig {
         storage: StorageType::Memory,
@@ -65,7 +74,7 @@ async fn test_set_master_password_init() {
     };
     let state = app.state::<SharedCredentialFactory>();
 
-    let result = set_master_password("master".to_string(), config, state).await;
+    let result = set_master_password("master".to_string(), config, state, app.state()).await;
     assert!(result.is_ok());
 
     assert!(factory.lock().unwrap().is_some());
@@ -73,7 +82,7 @@ async fn test_set_master_password_init() {
 
 #[tokio::test]
 async fn test_add_and_get_credential() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     let req = AddCredentialRequest {
@@ -102,7 +111,7 @@ async fn test_add_and_get_credential() {
 
 #[tokio::test]
 async fn test_update_credential() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     // Add initial
@@ -131,7 +140,7 @@ async fn test_update_credential() {
 
 #[tokio::test]
 async fn test_delete_credential() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     // Add
@@ -167,7 +176,7 @@ async fn test_delete_credential() {
 
 #[tokio::test]
 async fn test_list_credentials() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     add_credential(
@@ -202,8 +211,212 @@ async fn test_list_credentials() {
 }
 
 #[tokio::test]
+async fn test_get_credential_rejects_reserved_internal_mapping() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let result = get_credential(
+        SHARED_AI_INTERNAL_HOST.to_string(),
+        Some(SHARED_AI_INTERNAL_USERNAME.to_string()),
+        app.state(),
+        app.state(),
+    )
+    .await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn test_add_credential_rejects_reserved_internal_host_for_any_username() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let result = add_credential(
+        AddCredentialRequest {
+            host: SHARED_AI_INTERNAL_HOST.to_string(),
+            username: "alice".to_string(),
+            password_or_token: "sk-any".to_string(),
+            expires_in_days: None,
+        },
+        app.state(),
+        app.state(),
+    )
+    .await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn test_get_credential_rejects_reserved_host_without_username() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let result = get_credential(
+        SHARED_AI_INTERNAL_HOST.to_string(),
+        None,
+        app.state(),
+        app.state(),
+    )
+    .await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn test_update_credential_rejects_reserved_internal_mapping() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let result = update_credential(
+        UpdateCredentialRequest {
+            host: SHARED_AI_INTERNAL_HOST.to_string(),
+            username: SHARED_AI_INTERNAL_USERNAME.to_string(),
+            new_password: "sk-new".to_string(),
+            expires_in_days: None,
+        },
+        app.state(),
+        app.state(),
+    )
+    .await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn test_update_credential_rejects_reserved_internal_host_for_any_username() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let result = update_credential(
+        UpdateCredentialRequest {
+            host: SHARED_AI_INTERNAL_HOST.to_string(),
+            username: "alice".to_string(),
+            new_password: "sk-any".to_string(),
+            expires_in_days: None,
+        },
+        app.state(),
+        app.state(),
+    )
+    .await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn test_delete_credential_rejects_reserved_internal_mapping() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let result = delete_credential(
+        SHARED_AI_INTERNAL_HOST.to_string(),
+        SHARED_AI_INTERNAL_USERNAME.to_string(),
+        app.state(),
+        app.state(),
+    )
+    .await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn test_delete_credential_rejects_reserved_internal_host_for_any_username() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let result = delete_credential(
+        SHARED_AI_INTERNAL_HOST.to_string(),
+        "alice".to_string(),
+        app.state(),
+        app.state(),
+    )
+    .await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn test_list_credentials_hides_reserved_internal_mapping() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let store = app
+        .state::<SharedCredentialFactory>()
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .clone();
+
+    store
+        .add(Credential::new(
+            SHARED_AI_INTERNAL_HOST.to_string(),
+            SHARED_AI_INTERNAL_USERNAME.to_string(),
+            "sk-hidden".to_string(),
+        ))
+        .unwrap();
+    store
+        .add(Credential::new(
+            "visible.example".to_string(),
+            "alice".to_string(),
+            "visible-token".to_string(),
+        ))
+        .unwrap();
+
+    let listed = list_credentials(app.state(), app.state()).await.unwrap();
+
+    assert!(listed
+        .iter()
+        .all(|cred| cred.host != SHARED_AI_INTERNAL_HOST));
+    assert!(listed.iter().any(|cred| cred.host == "visible.example"));
+}
+
+#[tokio::test]
+async fn test_list_credentials_hides_reserved_internal_host_for_all_usernames() {
+    let (app, _, _, _) = create_mock_app();
+    init_store(&app).await;
+
+    let store = app
+        .state::<SharedCredentialFactory>()
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .clone();
+
+    store
+        .add(Credential::new(
+            SHARED_AI_INTERNAL_HOST.to_string(),
+            "alice".to_string(),
+            "sk-alice".to_string(),
+        ))
+        .unwrap();
+    store
+        .add(Credential::new(
+            SHARED_AI_INTERNAL_HOST.to_string(),
+            "bob".to_string(),
+            "sk-bob".to_string(),
+        ))
+        .unwrap();
+    store
+        .add(Credential::new(
+            "visible.example".to_string(),
+            "carol".to_string(),
+            "visible-token".to_string(),
+        ))
+        .unwrap();
+
+    let listed = list_credentials(app.state(), app.state()).await.unwrap();
+
+    assert!(listed
+        .iter()
+        .all(|cred| cred.host != SHARED_AI_INTERNAL_HOST));
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].host, "visible.example");
+}
+
+#[tokio::test]
 async fn test_audit_log_workflow() {
-    let (app, _, audit) = create_mock_app();
+    let (app, _, _, audit) = create_mock_app();
     init_store(&app).await;
 
     // Perform operations to generate logs
@@ -232,8 +445,38 @@ async fn test_audit_log_workflow() {
 }
 
 #[tokio::test]
+async fn test_export_audit_log_does_not_include_shared_ai_internal_host() {
+    let (app, _, _, audit) = create_mock_app();
+
+    {
+        let logger = audit.lock().unwrap();
+        logger.log_operation(
+            OperationType::Add,
+            SHARED_AI_INTERNAL_HOST,
+            SHARED_AI_INTERNAL_USERNAME,
+            None,
+            true,
+            Some("shared ai private sync".to_string()),
+        );
+        logger.log_operation(
+            OperationType::Add,
+            "visible.example",
+            "alice",
+            None,
+            true,
+            None,
+        );
+    }
+
+    let exported = export_audit_log(app.state()).await.unwrap();
+
+    assert!(!exported.contains(SHARED_AI_INTERNAL_HOST));
+    assert!(exported.contains("visible.example"));
+}
+
+#[tokio::test]
 async fn test_unlock_store() {
-    let (app, _, audit) = create_mock_app();
+    let (app, _, _, audit) = create_mock_app();
     // No init needed for unlock_store technically, but set_master_password does init.
     // unlock_store calls set_master_password internally to verify/re-init if needed?
     // Looking at unlock_store impl: it logic mainly checks lock state then calls set_master_password.
@@ -244,7 +487,14 @@ async fn test_unlock_store() {
     };
 
     // Unlock
-    let res = unlock_store("masterpass".to_string(), config, app.state(), app.state()).await;
+    let res = unlock_store(
+        "masterpass".to_string(),
+        config,
+        app.state(),
+        app.state(),
+        app.state(),
+    )
+    .await;
 
     assert!(res.is_ok());
 
@@ -259,11 +509,53 @@ async fn test_unlock_store() {
     assert!(unlock_event.success);
 }
 
+#[tokio::test]
+async fn test_set_master_password_updates_effective_store_kind() {
+    let (app, _factory, effective_kind, _audit) = create_mock_app();
+
+    *effective_kind.lock().unwrap() = EffectiveCredentialStoreKind::System;
+
+    let config = CredentialConfig::default().with_storage(StorageType::File);
+
+    set_master_password("master".to_string(), config, app.state(), app.state())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        *effective_kind.lock().unwrap(),
+        EffectiveCredentialStoreKind::Memory
+    );
+}
+
+#[tokio::test]
+async fn test_unlock_store_updates_effective_store_kind_after_reinit() {
+    let (app, _, effective_kind, _) = create_mock_app();
+
+    *effective_kind.lock().unwrap() = EffectiveCredentialStoreKind::System;
+
+    let config = CredentialConfig::default().with_storage(StorageType::File);
+
+    unlock_store(
+        "master".to_string(),
+        config,
+        app.state(),
+        app.state(),
+        app.state(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        *effective_kind.lock().unwrap(),
+        EffectiveCredentialStoreKind::Memory
+    );
+}
+
 // ============ Error Path Tests ============
 
 #[tokio::test]
 async fn test_get_credential_not_found() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     let get_res = get_credential(
@@ -280,7 +572,7 @@ async fn test_get_credential_not_found() {
 
 #[tokio::test]
 async fn test_update_nonexistent_credential() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     let update_req = UpdateCredentialRequest {
@@ -297,7 +589,7 @@ async fn test_update_nonexistent_credential() {
 
 #[tokio::test]
 async fn test_delete_nonexistent_credential() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     let del_res = delete_credential(
@@ -315,7 +607,7 @@ async fn test_delete_nonexistent_credential() {
 
 #[tokio::test]
 async fn test_add_credential_without_init() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     // NO init_store call - store is not initialized
 
     let req = AddCredentialRequest {
@@ -333,7 +625,7 @@ async fn test_add_credential_without_init() {
 
 #[tokio::test]
 async fn test_lockout_and_reset() {
-    let (app, _factory, audit) = create_mock_app();
+    let (app, _factory, _, audit) = create_mock_app();
 
     // Setup memory store
     let config = CredentialConfig {
@@ -341,7 +633,7 @@ async fn test_lockout_and_reset() {
         ..Default::default()
     };
     let state = app.state::<SharedCredentialFactory>();
-    set_master_password("master".to_string(), config.clone(), state)
+    set_master_password("master".to_string(), config.clone(), state, app.state())
         .await
         .unwrap();
 
@@ -358,6 +650,7 @@ async fn test_lockout_and_reset() {
     let res = unlock_store(
         "master".to_string(),
         config.clone(),
+        app.state(),
         app.state(),
         app.state(),
     )
@@ -378,6 +671,7 @@ async fn test_lockout_and_reset() {
         config.clone(),
         app.state(),
         app.state(),
+        app.state(),
     )
     .await;
     assert!(res3.is_err());
@@ -396,6 +690,7 @@ async fn test_lockout_and_reset() {
         config.clone(),
         app.state(),
         app.state(),
+        app.state(),
     )
     .await;
     assert!(res4.is_ok());
@@ -403,7 +698,7 @@ async fn test_lockout_and_reset() {
 
 #[tokio::test]
 async fn test_master_password_ignored_for_file_store_warning() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
 
     // Use FILE storageType to trigger the warning path logic
     let temp = tempfile::tempdir().unwrap();
@@ -416,14 +711,15 @@ async fn test_master_password_ignored_for_file_store_warning() {
     };
 
     // Use app.state() instead of factory.clone()
-    let res = set_master_password("ignored_pass".to_string(), config, app.state()).await;
+    let res =
+        set_master_password("ignored_pass".to_string(), config, app.state(), app.state()).await;
 
     assert!(res.is_ok());
 }
 
 #[tokio::test]
 async fn test_cleanup_audit_logs_command() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     // Add a credential to generate audit log entry
@@ -449,7 +745,7 @@ async fn test_cleanup_audit_logs_command() {
 
 #[tokio::test]
 async fn test_export_audit_log_json_format() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     // Add credential to generate log entry
@@ -478,7 +774,7 @@ async fn test_export_audit_log_json_format() {
 
 #[tokio::test]
 async fn test_credential_expiry_cleanup_integration() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     // 1. Manually add an expired credential (1 hour ago)
@@ -523,7 +819,7 @@ async fn test_credential_expiry_cleanup_integration() {
 
 #[tokio::test]
 async fn test_credential_info_masking() {
-    let (app, _, _) = create_mock_app();
+    let (app, _, _, _) = create_mock_app();
     init_store(&app).await;
 
     let pass = "very_secret_password_123";

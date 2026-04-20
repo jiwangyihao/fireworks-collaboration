@@ -15,6 +15,7 @@ use tauri::Manager;
 #[cfg(feature = "tauri-app")]
 use crate::{
     core::{
+        ai::{runtime::SharedAiRuntime, service::ensure_shared_ai_seeded},
         config::{loader as cfg_loader, model::AppConfig},
         credential::audit::AuditLogger,
         ip_pool,
@@ -26,11 +27,11 @@ use crate::{
 
 #[cfg(feature = "tauri-app")]
 use super::{
-    commands::credential::initialize_credential_store,
+    commands::credential::initialize_credential_store_with_kind,
     types::{
         ConfigBaseDir, OAuthState, SharedAuditLogger, SharedConfig, SharedCredentialFactory,
-        SharedIpPool, SharedSubmoduleManager, SharedWorkspaceManager, SharedWorkspaceStatusService,
-        TaskRegistryState,
+        SharedEffectiveCredentialStoreKind, SharedIpPool, SharedSubmoduleManager,
+        SharedWorkspaceManager, SharedWorkspaceStatusService, TaskRegistryState,
     },
 };
 
@@ -114,6 +115,9 @@ pub fn run() {
             crate::app::commands::proxy::detect_system_proxy,
             crate::app::commands::proxy::force_proxy_fallback,
             crate::app::commands::proxy::force_proxy_recovery,
+            crate::app::commands::ai::get_shared_ai_status,
+            crate::app::commands::ai::generate_commit_message,
+            crate::app::commands::ai::generate_pr_description,
             crate::app::commands::credential::add_credential,
             crate::app::commands::credential::get_credential,
             crate::app::commands::credential::update_credential,
@@ -275,14 +279,17 @@ fn setup_app_state(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error
 
     // Initialize credential store
     let cred_config = cfg.credential.clone();
-    let cred_store = match initialize_credential_store(&cred_config) {
-        Ok(store) => {
+    let (cred_store, effective_store_kind) = match initialize_credential_store_with_kind(
+        &cred_config,
+    ) {
+        Ok((store, kind)) => {
             tracing::info!(
                 target = "credential",
                 storage_type = ?cred_config.storage,
+                effective_kind = ?kind,
                 "Credential store initialized successfully"
             );
-            Some(store)
+            (Some(store), kind)
         }
         Err(err) => {
             tracing::warn!(
@@ -295,21 +302,40 @@ fn setup_app_state(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error
             let mem_config = cred_config
                 .clone()
                 .with_storage(crate::core::credential::config::StorageType::Memory);
-            match initialize_credential_store(&mem_config) {
-                Ok(store) => {
-                    tracing::info!(target = "credential", "Fallback to memory store successful");
-                    Some(store)
+            match initialize_credential_store_with_kind(&mem_config) {
+                Ok((store, kind)) => {
+                    tracing::info!(
+                        target = "credential",
+                        effective_kind = ?kind,
+                        "Fallback to memory store successful"
+                    );
+                    (Some(store), kind)
                 }
                 Err(e) => {
                     tracing::error!(target="credential", error=%e, "Memory store fallback failed");
-                    None
+                    (
+                        None,
+                        crate::core::credential::factory::EffectiveCredentialStoreKind::Memory,
+                    )
                 }
             }
         }
     };
 
+    app.manage(Arc::new(Mutex::new(effective_store_kind)) as SharedEffectiveCredentialStoreKind);
+
     // Manage credential factory state
     app.manage(Arc::new(Mutex::new(cred_store)) as SharedCredentialFactory);
+
+    let shared_runtime = SharedAiRuntime::current();
+    let credential_factory = app.state::<SharedCredentialFactory>();
+    if let Err(reason) = ensure_shared_ai_seeded(&shared_runtime, credential_factory.inner()) {
+        tracing::warn!(
+            target = "shared_ai",
+            ?reason,
+            "Shared AI seed sync unavailable during startup"
+        );
+    }
 
     // Initialize audit logger
     let audit_mode = cred_config.audit_mode;

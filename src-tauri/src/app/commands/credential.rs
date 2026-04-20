@@ -7,9 +7,14 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::app::commands::ai::{is_reserved_host, reject_reserved_mapping};
+use crate::app::types::SharedEffectiveCredentialStoreKind;
+use crate::core::ai::runtime::SHARED_AI_INTERNAL_HOST;
 use crate::core::credential::{
-    audit::AuditLogger, config::CredentialConfig, factory::CredentialStoreFactory, Credential,
-    CredentialStore,
+    audit::AuditLogger,
+    config::CredentialConfig,
+    factory::{CredentialStoreFactory, EffectiveCredentialStoreKind},
+    Credential, CredentialStore,
 };
 
 use std::sync::{Arc, Mutex};
@@ -20,6 +25,35 @@ pub type SharedCredentialFactory = Arc<Mutex<Option<Arc<dyn CredentialStore>>>>;
 
 /// Shared audit logger state.
 pub type SharedAuditLogger = Arc<Mutex<AuditLogger>>;
+
+fn replace_store_and_kind(
+    factory: &SharedCredentialFactory,
+    effective_store_kind: &SharedEffectiveCredentialStoreKind,
+    next_store: Arc<dyn CredentialStore>,
+    next_kind: EffectiveCredentialStoreKind,
+) -> Result<(), String> {
+    *factory
+        .lock()
+        .map_err(|e| format!("Failed to acquire factory lock: {e}"))? = Some(next_store);
+    *effective_store_kind
+        .lock()
+        .map_err(|e| format!("Failed to acquire effective kind lock: {e}"))? = next_kind;
+    Ok(())
+}
+
+fn filter_shared_ai_entries(json: String) -> Result<String, String> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&json).map_err(|e| format!("Failed to parse audit log JSON: {e}"))?;
+
+    if let Some(items) = value.as_array_mut() {
+        items.retain(|item| {
+            item.get("host").and_then(|host| host.as_str()) != Some(SHARED_AI_INTERNAL_HOST)
+        });
+    }
+
+    serde_json::to_string_pretty(&value)
+        .map_err(|e| format!("Failed to serialize filtered audit log JSON: {e}"))
+}
 
 /// Credential data for frontend (with masked password).
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -103,6 +137,8 @@ pub async fn add_credential(
     factory: State<'_, SharedCredentialFactory>,
     audit: State<'_, SharedAuditLogger>,
 ) -> Result<(), String> {
+    reject_reserved_mapping(&request.host, &request.username)?;
+
     let store = factory
         .lock()
         .map_err(|e| format!("Failed to acquire factory lock: {}", e))?
@@ -174,6 +210,10 @@ pub async fn get_credential(
     factory: State<'_, SharedCredentialFactory>,
     audit: State<'_, SharedAuditLogger>,
 ) -> Result<Option<CredentialInfo>, String> {
+    if is_reserved_host(&host) {
+        return Err("shared ai internal credential is not exposed via public commands".to_string());
+    }
+
     let store = factory
         .lock()
         .map_err(|e| format!("Failed to acquire factory lock: {}", e))?
@@ -218,6 +258,8 @@ pub async fn update_credential(
     factory: State<'_, SharedCredentialFactory>,
     audit: State<'_, SharedAuditLogger>,
 ) -> Result<(), String> {
+    reject_reserved_mapping(&request.host, &request.username)?;
+
     let store = factory
         .lock()
         .map_err(|e| format!("Failed to acquire factory lock: {}", e))?
@@ -294,6 +336,8 @@ pub async fn delete_credential(
     factory: State<'_, SharedCredentialFactory>,
     audit: State<'_, SharedAuditLogger>,
 ) -> Result<(), String> {
+    reject_reserved_mapping(&host, &username)?;
+
     let store = factory
         .lock()
         .map_err(|e| format!("Failed to acquire factory lock: {}", e))?
@@ -365,7 +409,11 @@ pub async fn list_credentials(
         );
     }
 
-    Ok(credentials.iter().map(CredentialInfo::from).collect())
+    Ok(credentials
+        .iter()
+        .filter(|cred| !is_reserved_host(&cred.host))
+        .map(CredentialInfo::from)
+        .collect())
 }
 
 /// Set master password for encrypted file storage.
@@ -387,6 +435,7 @@ pub async fn set_master_password(
     _password: String,
     config: CredentialConfig,
     factory: State<'_, SharedCredentialFactory>,
+    effective_store_kind: State<'_, SharedEffectiveCredentialStoreKind>,
 ) -> Result<(), String> {
     // NOTE: 当前 CredentialConfig 不再包含 master_password 字段。
     // 如果使用文件存储，需要后续在 EncryptedFileStore 上单独设置主密码；暂未暴露 trait 接口。
@@ -398,14 +447,10 @@ pub async fn set_master_password(
         );
     }
 
-    let store = CredentialStoreFactory::create(&config)
+    let (store, kind) = CredentialStoreFactory::create_with_kind(&config)
         .map_err(|e| format!("Failed to create credential store: {}", e))?;
 
-    let mut factory_guard = factory
-        .lock()
-        .map_err(|e| format!("Failed to acquire factory lock: {}", e))?;
-
-    *factory_guard = Some(store);
+    replace_store_and_kind(factory.inner(), effective_store_kind.inner(), store, kind)?;
 
     tracing::info!(
         target = "credential",
@@ -435,6 +480,7 @@ pub async fn unlock_store(
     password: String,
     config: CredentialConfig,
     factory: State<'_, SharedCredentialFactory>,
+    effective_store_kind: State<'_, SharedEffectiveCredentialStoreKind>,
     audit: State<'_, SharedAuditLogger>,
 ) -> Result<(), String> {
     // Check if locked due to failed attempts
@@ -451,7 +497,7 @@ pub async fn unlock_store(
     }
 
     // Attempt to unlock
-    let result = set_master_password(password.clone(), config, factory).await;
+    let result = set_master_password(password.clone(), config, factory, effective_store_kind).await;
 
     // Log the result
     {
@@ -500,9 +546,11 @@ pub async fn export_audit_log(audit: State<'_, SharedAuditLogger>) -> Result<Str
         .lock()
         .map_err(|e| format!("Failed to acquire audit lock: {}", e))?;
 
-    logger
+    let json = logger
         .export_to_json()
-        .map_err(|e| format!("Failed to export audit log: {}", e))
+        .map_err(|e| format!("Failed to export audit log: {}", e))?;
+
+    filter_shared_ai_entries(json)
 }
 
 /// Clean up expired credentials.
@@ -584,6 +632,13 @@ pub fn initialize_credential_store(
     config: &CredentialConfig,
 ) -> Result<Arc<dyn CredentialStore>, String> {
     CredentialStoreFactory::create(config).map_err(|e| format!("Failed to create store: {}", e))
+}
+
+pub fn initialize_credential_store_with_kind(
+    config: &CredentialConfig,
+) -> Result<(Arc<dyn CredentialStore>, EffectiveCredentialStoreKind), String> {
+    CredentialStoreFactory::create_with_kind(config)
+        .map_err(|e| format!("Failed to create store: {}", e))
 }
 
 /// Cleanup expired audit logs.

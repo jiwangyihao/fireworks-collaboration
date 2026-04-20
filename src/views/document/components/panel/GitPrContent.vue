@@ -29,6 +29,21 @@ import {
   base64ToUtf8,
 } from "@/utils/github-api";
 
+const SHARED_AI_REASON_MESSAGES: Record<string, string> = {
+  disabled_no_embedded_seed: "当前构建未内置共享 AI 凭证",
+  disabled_requires_non_interactive_store:
+    "当前凭证存储需要交互解锁，无法使用共享通道",
+  unavailable_sync_failed: "共享 AI 凭证同步失败，请稍后重试",
+};
+
+const formatSharedAiUnavailableReason = (reason: string | null) => {
+  if (!reason) {
+    return "请联系维护者检查共享 AI 配置";
+  }
+
+  return SHARED_AI_REASON_MESSAGES[reason] || reason;
+};
+
 const gitStore = useGitStore();
 const projectStore = useProjectStore();
 const toast = useToastStore();
@@ -92,6 +107,10 @@ const prFiles = computed(() => gitStore.prFiles);
 const prLoading = computed(() => gitStore.prLoading);
 const currentBranch = computed(() => gitStore.currentBranch);
 const prTimeline = computed(() => gitStore.prTimeline);
+const sharedAiUnavailable = computed(() => gitStore.sharedAiAvailable === false);
+const sharedAiUnavailableReason = computed(() =>
+  formatSharedAiUnavailableReason(gitStore.sharedAiReason),
+);
 const formattedCommentLinesText = computed(() => {
   if (!diffCommentLines.value) return "评论文件";
   const startSide =
@@ -343,7 +362,7 @@ watch(
 );
 
 const handleAiGenerate = async () => {
-  if (!gitStore.branchComparison) return;
+  if (sharedAiUnavailable.value || !gitStore.branchComparison) return;
   await gitStore.generateAiPrDescription();
   // Store updates draftPrMetadata, which we watch above, or update manually if needed
   if (gitStore.draftPrMetadata.title)
@@ -1158,11 +1177,18 @@ const handleMenuAction = async (
           editor-id="pr-create-editor"
           class="h-full"
           :enable-ai="true"
+          :ai-disabled="sharedAiUnavailable"
           :ai-loading="gitStore.aiPrGenerating"
           :ai-status="gitStore.aiPrGeneratingStatus"
           @ai-generate="handleAiGenerate"
           @upload-img="handleUploadImg"
         />
+        <p
+          v-if="sharedAiUnavailable"
+          class="mt-2 text-xs leading-5 text-warning"
+        >
+          共享通道暂不可用：{{ sharedAiUnavailableReason }}
+        </p>
       </div>
 
       <!-- Footer -->

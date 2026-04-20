@@ -76,6 +76,10 @@ pub type TaskRegistryState = SharedTaskRegistry;
 /// Shared IP pool.
 pub type SharedIpPool = Arc<Mutex<IpPool>>;
 
+/// Shared effective credential backend kind.
+pub type SharedEffectiveCredentialStoreKind =
+    Arc<Mutex<crate::core::credential::factory::EffectiveCredentialStoreKind>>;
+
 /// Shared proxy manager.
 pub type SharedProxyManager = Arc<Mutex<ProxyManager>>;
 

@@ -18,7 +18,7 @@ export interface TokenUsageRecord {
   promptTokens: number;
   completionTokens: number;
   model: string;
-  action: "commit_message" | "other"; // 扩展点：未来可追踪不同 AI 操作
+  action: "commit_message" | "pr_description" | "other";
 }
 
 // 简单的事件总线
