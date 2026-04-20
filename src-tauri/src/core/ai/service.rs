@@ -11,7 +11,8 @@ use crate::app::commands::{
     credential::SharedCredentialFactory,
 };
 use crate::core::ai::runtime::{
-    SharedAiReason, SharedAiRuntime, SHARED_AI_INTERNAL_HOST, SHARED_AI_INTERNAL_USERNAME,
+    SharedAiProviderPreset, SharedAiReason, SharedAiRuntime, SHARED_AI_INTERNAL_HOST,
+    SHARED_AI_INTERNAL_USERNAME,
 };
 use crate::core::{
     config::model::AppConfig,
@@ -88,19 +89,31 @@ pub struct OpenAiChatResponse {
     pub usage: Option<OpenAiUsage>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 struct OpenAiChatMessageRequest {
     role: &'static str,
     content: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
+struct OpenAiReasoningConfig {
+    effort: &'static str,
+    summary: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
 struct OpenAiChatCompletionRequest {
     model: String,
     messages: Vec<OpenAiChatMessageRequest>,
     temperature: f32,
     stream: bool,
     max_tokens: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service_tier: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning: Option<OpenAiReasoningConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    include: Option<Vec<&'static str>>,
 }
 
 pub fn compact_diff_for_prompt(diff: &str, max_chars: usize) -> String {
@@ -295,27 +308,46 @@ fn normalize_model_payload(payload: &str) -> Result<String, String> {
 }
 
 fn build_openai_request(
-    model: &str,
+    runtime: &SharedAiRuntime,
     messages: Vec<OpenAiChatMessageRequest>,
-) -> Result<String, String> {
-    serde_json::to_string(&OpenAiChatCompletionRequest {
-        model: model.to_string(),
-        messages,
-        temperature: 0.2,
-        stream: false,
-        max_tokens: SHARED_AI_MAX_COMPLETION_TOKENS,
-    })
-    .map_err(|_| map_ai_contract_error("request_encode_failed").to_string())
+) -> OpenAiChatCompletionRequest {
+    match runtime.provider_preset {
+        SharedAiProviderPreset::Legacy | SharedAiProviderPreset::Unknown => {
+            OpenAiChatCompletionRequest {
+                model: runtime.default_model.clone(),
+                messages,
+                temperature: 0.2,
+                stream: false,
+                max_tokens: SHARED_AI_MAX_COMPLETION_TOKENS,
+                service_tier: None,
+                reasoning: None,
+                include: None,
+            }
+        }
+        SharedAiProviderPreset::OpenAIReasoning => OpenAiChatCompletionRequest {
+            model: runtime.default_model.clone(),
+            messages,
+            temperature: 0.2,
+            stream: false,
+            max_tokens: SHARED_AI_MAX_COMPLETION_TOKENS,
+            service_tier: Some("priority"),
+            reasoning: Some(OpenAiReasoningConfig {
+                effort: "xhigh",
+                summary: "auto",
+            }),
+            include: Some(vec!["reasoning.encrypted_content"]),
+        },
+    }
 }
 
 fn build_commit_request_body(
     runtime: &SharedAiRuntime,
     original_diff: &str,
     compacted_diff: &str,
-) -> Result<String, String> {
+) -> OpenAiChatCompletionRequest {
     let file_list = format_changed_files(original_diff, SHARED_AI_FILE_LIST_MAX_CHARS);
     build_openai_request(
-        &runtime.default_model,
+        runtime,
         vec![
             OpenAiChatMessageRequest {
                 role: "system",
@@ -334,12 +366,12 @@ fn build_commit_request_body(
 fn build_pr_request_body(
     runtime: &SharedAiRuntime,
     input: &GeneratePrDescriptionInput,
-) -> Result<String, String> {
+) -> OpenAiChatCompletionRequest {
     let commits = format_pr_commits(&input.commits, SHARED_AI_PR_COMMITS_MAX_CHARS);
     let context = format_pr_context(input.context.as_deref(), SHARED_AI_PR_CONTEXT_MAX_CHARS);
 
     build_openai_request(
-        &runtime.default_model,
+        runtime,
         vec![OpenAiChatMessageRequest {
             role: "user",
             content: format!(
@@ -405,9 +437,11 @@ async fn post_chat_completion(
     runtime: &SharedAiRuntime,
     app_cfg: &AppConfig,
     bearer_token: &str,
-    body: String,
+    request: OpenAiChatCompletionRequest,
 ) -> Result<OpenAiChatResponse, String> {
     let client = HttpClient::new(app_cfg.clone());
+    let body = serde_json::to_string(&request)
+        .map_err(|_| map_ai_contract_error("request_encode_failed").to_string())?;
     let request = build_shared_ai_request_input(runtime, bearer_token, body);
     let response = with_shared_ai_timeout(runtime.timeout_ms, async move {
         client.send(request).await.map_err(|error| {
@@ -452,8 +486,8 @@ pub async fn generate_commit_message_with_runtime(
 
     let compacted_diff = compact_diff_for_prompt(&input.diff, SHARED_AI_DIFF_MAX_CHARS);
     let bearer_token = load_shared_ai_token(factory)?;
-    let body = build_commit_request_body(runtime, &input.diff, &compacted_diff)?;
-    let response = post_chat_completion(runtime, app_cfg, &bearer_token, body).await?;
+    let request = build_commit_request_body(runtime, &input.diff, &compacted_diff);
+    let response = post_chat_completion(runtime, app_cfg, &bearer_token, request).await?;
     let payload = normalize_model_payload(
         &response
             .choices
@@ -486,8 +520,8 @@ pub async fn generate_pr_description_with_runtime(
         .map_err(|reason| map_shared_ai_reason(reason).to_string())?;
 
     let bearer_token = load_shared_ai_token(factory)?;
-    let body = build_pr_request_body(runtime, &input)?;
-    let response = post_chat_completion(runtime, app_cfg, &bearer_token, body).await?;
+    let request = build_pr_request_body(runtime, &input);
+    let response = post_chat_completion(runtime, app_cfg, &bearer_token, request).await?;
     let payload = normalize_model_payload(
         &response
             .choices
@@ -772,12 +806,8 @@ mod tests {
             context: Some(format!("{}{}", "c".repeat(4_000), context_tail)),
         };
 
-        let body = build_pr_request_body(&runtime, &input).unwrap();
-        let content = serde_json::from_str::<serde_json::Value>(&body).unwrap()["messages"][0]
-            ["content"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        let request = build_pr_request_body(&runtime, &input);
+        let content = request.messages[0].content.clone();
 
         assert!(content.contains("commit list truncated by shared ai runtime"));
         assert!(content.contains("context truncated by shared ai runtime"));
@@ -800,12 +830,121 @@ mod tests {
             context: None,
         };
 
-        let body = build_pr_request_body(&runtime, &input).unwrap();
-        let payload = serde_json::from_str::<serde_json::Value>(&body).unwrap();
+        let request = build_pr_request_body(&runtime, &input);
+
+        assert_eq!(request.max_tokens, SHARED_AI_MAX_COMPLETION_TOKENS);
+    }
+
+    #[test]
+    fn build_openai_request_legacy_does_not_include_reasoning_fields() {
+        let runtime = SharedAiRuntime::from_provider_embedded(
+            Some("legacy"),
+            Some("sk-test"),
+            Some("2026-04-20.1"),
+            Some("https://legacy.example/v1"),
+            Some("deepseek-v3.2"),
+            None,
+        );
+
+        let value = serde_json::to_value(build_openai_request(&runtime, vec![])).unwrap();
+
+        assert!(value.get("service_tier").is_none());
+        assert!(value.get("reasoning").is_none());
+        assert!(value.get("include").is_none());
+    }
+
+    #[test]
+    fn build_openai_request_openai_reasoning_includes_fixed_reasoning_fields() {
+        let runtime = SharedAiRuntime::from_provider_embedded(
+            Some("openai_reasoning"),
+            Some("sk-test"),
+            Some("2026-04-20.1"),
+            Some("https://oai.example/v1"),
+            Some("ignored-model"),
+            None,
+        );
+
+        let value = serde_json::to_value(build_openai_request(&runtime, vec![])).unwrap();
 
         assert_eq!(
-            payload.get("max_tokens").and_then(|value| value.as_u64()),
-            Some(SHARED_AI_MAX_COMPLETION_TOKENS as u64)
+            value.get("service_tier").and_then(|v| v.as_str()),
+            Some("priority")
+        );
+        assert_eq!(
+            value.pointer("/reasoning/effort").and_then(|v| v.as_str()),
+            Some("xhigh")
+        );
+        assert_eq!(
+            value.pointer("/reasoning/summary").and_then(|v| v.as_str()),
+            Some("auto")
+        );
+        assert_eq!(
+            value.pointer("/include/0").and_then(|v| v.as_str()),
+            Some("reasoning.encrypted_content")
+        );
+    }
+
+    #[test]
+    fn build_openai_request_openai_reasoning_preserves_base_contract_in_dto_and_json() {
+        let runtime = SharedAiRuntime::from_provider_embedded(
+            Some("openai_reasoning"),
+            Some("sk-test"),
+            Some("2026-04-20.1"),
+            Some("https://oai.example/v1"),
+            Some("ignored-model"),
+            None,
+        );
+
+        let request = build_openai_request(
+            &runtime,
+            vec![OpenAiChatMessageRequest {
+                role: "user",
+                content: "hello".to_string(),
+            }],
+        );
+
+        assert_eq!(
+            request,
+            OpenAiChatCompletionRequest {
+                model: runtime.default_model.clone(),
+                messages: vec![OpenAiChatMessageRequest {
+                    role: "user",
+                    content: "hello".to_string(),
+                }],
+                temperature: 0.2,
+                stream: false,
+                max_tokens: SHARED_AI_MAX_COMPLETION_TOKENS,
+                service_tier: Some("priority"),
+                reasoning: Some(OpenAiReasoningConfig {
+                    effort: "xhigh",
+                    summary: "auto",
+                }),
+                include: Some(vec!["reasoning.encrypted_content"]),
+            }
+        );
+
+        let value = serde_json::to_value(&request).unwrap();
+
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "model": runtime.default_model,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "hello"
+                    }
+                ],
+                "temperature": request.temperature,
+                "stream": false,
+                "max_tokens": SHARED_AI_MAX_COMPLETION_TOKENS,
+                "service_tier": "priority",
+                "reasoning": {
+                    "effort": "xhigh",
+                    "summary": "auto"
+                },
+                "include": ["reasoning.encrypted_content"]
+            })
         );
     }
 

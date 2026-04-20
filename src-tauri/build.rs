@@ -8,6 +8,7 @@ fn has_non_empty_env(name: &str) -> bool {
 
 #[cfg(feature = "tauri-app")]
 fn main() {
+    println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_PROVIDER");
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_KEY");
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_SEED_VERSION");
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_ENDPOINT");
@@ -16,14 +17,30 @@ fn main() {
 
     let profile = std::env::var("PROFILE").unwrap_or_default();
     let is_release = profile == "release";
+    let provider = std::env::var("FIREWORKS_SHARED_AI_PROVIDER").ok();
+    let provider = provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     let has_key = has_non_empty_env("FIREWORKS_SHARED_AI_KEY");
     let has_version = has_non_empty_env("FIREWORKS_SHARED_AI_SEED_VERSION");
     let has_endpoint = has_non_empty_env("FIREWORKS_SHARED_AI_ENDPOINT");
 
-    if is_release && (!has_key || !has_version || !has_endpoint) {
-        panic!(
-            "release build requires FIREWORKS_SHARED_AI_KEY, FIREWORKS_SHARED_AI_SEED_VERSION, and FIREWORKS_SHARED_AI_ENDPOINT"
-        );
+    if is_release && provider.is_none() {
+        panic!("release build requires FIREWORKS_SHARED_AI_PROVIDER");
+    }
+
+    match provider {
+        Some("legacy") | Some("openai_reasoning") => {
+            if is_release && (!has_key || !has_version || !has_endpoint) {
+                panic!(
+                    "release build for FIREWORKS_SHARED_AI_PROVIDER={} requires FIREWORKS_SHARED_AI_KEY, FIREWORKS_SHARED_AI_SEED_VERSION, and FIREWORKS_SHARED_AI_ENDPOINT",
+                    provider.unwrap()
+                );
+            }
+        }
+        Some(other) if is_release => panic!("unsupported FIREWORKS_SHARED_AI_PROVIDER: {other}"),
+        _ => {}
     }
 
     tauri_build::build();
