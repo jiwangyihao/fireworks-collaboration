@@ -1,6 +1,10 @@
 use serde::Serialize;
 use std::fmt;
 
+mod embedded_env {
+    include!(concat!(env!("OUT_DIR"), "/shared_ai_env.rs"));
+}
+
 pub const DEFAULT_SHARED_AI_ENDPOINT: &str = "https://example.invalid/v1";
 pub const DEFAULT_SHARED_AI_MODEL: &str = "deepseek-v3.2";
 pub const OPENAI_REASONING_SHARED_AI_MODEL: &str = "gpt-5.4-Sys";
@@ -121,12 +125,12 @@ impl SharedAiRuntime {
 
     pub fn current() -> Self {
         Self::from_provider_embedded(
-            option_env!("FIREWORKS_SHARED_AI_PROVIDER"),
-            option_env!("FIREWORKS_SHARED_AI_KEY"),
-            option_env!("FIREWORKS_SHARED_AI_SEED_VERSION"),
-            option_env!("FIREWORKS_SHARED_AI_ENDPOINT"),
-            option_env!("FIREWORKS_SHARED_AI_MODEL"),
-            option_env!("FIREWORKS_SHARED_AI_TIMEOUT_MS"),
+            embedded_env::FIREWORKS_SHARED_AI_PROVIDER,
+            embedded_env::FIREWORKS_SHARED_AI_KEY,
+            embedded_env::FIREWORKS_SHARED_AI_SEED_VERSION,
+            embedded_env::FIREWORKS_SHARED_AI_ENDPOINT,
+            embedded_env::FIREWORKS_SHARED_AI_MODEL,
+            embedded_env::FIREWORKS_SHARED_AI_TIMEOUT_MS,
         )
     }
 

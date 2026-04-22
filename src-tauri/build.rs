@@ -1,15 +1,60 @@
-#[cfg(feature = "tauri-app")]
-fn has_non_empty_env(name: &str) -> bool {
+use std::{fs, path::PathBuf};
+
+fn normalized_env(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 
-#[cfg(feature = "tauri-app")]
-fn main() {
+fn has_non_empty_env(name: &str) -> bool {
+    normalized_env(name).is_some()
+}
+
+fn option_literal(name: &str) -> String {
+    match normalized_env(name) {
+        Some(value) => format!("Some({value:?})"),
+        None => "None".to_string(),
+    }
+}
+
+fn empty_option_literal() -> String {
+    "None".to_string()
+}
+
+fn write_shared_ai_env_module(embed_values: bool) {
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let path = out_dir.join("shared_ai_env.rs");
+    let option_for = |name: &str| {
+        if embed_values {
+            option_literal(name)
+        } else {
+            empty_option_literal()
+        }
+    };
+    let contents = format!(
+        "pub const FIREWORKS_SHARED_AI_PROVIDER: Option<&str> = {provider};\n\
+pub const FIREWORKS_SHARED_AI_KEY: Option<&str> = {key};\n\
+pub const FIREWORKS_SHARED_AI_SEED_VERSION: Option<&str> = {seed};\n\
+pub const FIREWORKS_SHARED_AI_ENDPOINT: Option<&str> = {endpoint};\n\
+pub const FIREWORKS_SHARED_AI_MODEL: Option<&str> = {model};\n\
+pub const FIREWORKS_SHARED_AI_TIMEOUT_MS: Option<&str> = {timeout};\n",
+        provider = option_for("FIREWORKS_SHARED_AI_PROVIDER"),
+        key = option_for("FIREWORKS_SHARED_AI_KEY"),
+        seed = option_for("FIREWORKS_SHARED_AI_SEED_VERSION"),
+        endpoint = option_for("FIREWORKS_SHARED_AI_ENDPOINT"),
+        model = option_for("FIREWORKS_SHARED_AI_MODEL"),
+        timeout = option_for("FIREWORKS_SHARED_AI_TIMEOUT_MS"),
+    );
+
+    fs::write(path, contents).expect("write shared_ai_env.rs");
+}
+
+fn prepare_shared_ai_env(load_local_env: bool) {
     println!("cargo:rerun-if-changed=../.env");
-    let _ = dotenvy::from_filename("../.env");
+    if load_local_env {
+        let _ = dotenvy::from_filename("../.env");
+    }
 
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_PROVIDER");
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_KEY");
@@ -18,8 +63,20 @@ fn main() {
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_MODEL");
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_TIMEOUT_MS");
 
+    println!("cargo:rerun-if-env-changed=ENABLE_REAL_SHARED_AI_SMOKE");
+
+    write_shared_ai_env_module(load_local_env);
+}
+
+#[cfg(feature = "tauri-app")]
+fn main() {
     let profile = std::env::var("PROFILE").unwrap_or_default();
     let is_release = profile == "release";
+    let enable_real_smoke =
+        std::env::var("ENABLE_REAL_SHARED_AI_SMOKE").ok().as_deref() == Some("1");
+
+    prepare_shared_ai_env(is_release || enable_real_smoke);
+
     let provider = std::env::var("FIREWORKS_SHARED_AI_PROVIDER").ok();
     let provider = provider
         .as_deref()
@@ -51,5 +108,7 @@ fn main() {
 
 #[cfg(not(feature = "tauri-app"))]
 fn main() {
-    // 非 tauri 测试模式：跳过 tauri_build
+    let enable_real_smoke =
+        std::env::var("ENABLE_REAL_SHARED_AI_SMOKE").ok().as_deref() == Some("1");
+    prepare_shared_ai_env(enable_real_smoke);
 }
