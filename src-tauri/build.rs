@@ -8,6 +8,9 @@ fn has_non_empty_env(name: &str) -> bool {
 
 #[cfg(feature = "tauri-app")]
 fn main() {
+    println!("cargo:rerun-if-changed=../.env");
+    let _ = dotenvy::from_filename("../.env");
+
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_PROVIDER");
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_KEY");
     println!("cargo:rerun-if-env-changed=FIREWORKS_SHARED_AI_SEED_VERSION");

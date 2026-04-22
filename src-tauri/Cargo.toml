@@ -39,6 +39,7 @@ tauri-core = [
 bench = []
 
 [build-dependencies]
+dotenvy = "0.15"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
