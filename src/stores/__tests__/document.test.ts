@@ -37,11 +37,11 @@ describe("Document Store", () => {
     );
     vi.mocked(api.checkDependencies).mockResolvedValue({
       installed: true,
-      pnpmLockExists: false,
+      bunLockExists: true,
+      bunLockbExists: false,
       nodeModulesExists: true,
-      pnpmStoreExists: false,
       outdated: false,
-      packageManager: "npm",
+      packageManager: "bun",
     });
 
     // Mock getDocTree because checkProjectDependencies calls it if installed=true
@@ -141,5 +141,42 @@ describe("Document Store", () => {
     // 注意：isInstalling 不会在这里重置，它由 View 层的 vitepress://install-finish 事件监听器负责
     // Store 只负责启动安装任务，保持 isInstalling=true 直到 View 层收到完成事件
     expect(store.isInstalling).toBe(true);
+  });
+
+  it("detectProject 在 parseConfig 失败时仍继续检查依赖", async () => {
+    const store = useDocumentStore();
+    store.worktreePath = "/project/root";
+
+    vi.mocked(api.detectVitePressProject).mockResolvedValue({
+      isVitepress: true,
+      configPath: "/project/.vitepress/config.mts",
+      contentRoot: ".",
+      projectName: "demo",
+    } as any);
+    vi.mocked(api.parseConfig).mockRejectedValue(new Error("missing deps"));
+    vi.mocked(api.checkDependencies).mockResolvedValue({
+      installed: false,
+      bunLockExists: true,
+      bunLockbExists: false,
+      nodeModulesExists: false,
+      outdated: false,
+      packageManager: "bun",
+    } as any);
+
+    await store.detectProject();
+
+    expect(api.checkDependencies).toHaveBeenCalledWith("/project/root");
+    expect(store.error).toBeNull();
+  });
+
+  it("installProjectDependencies 在启动即失败时会恢复 isInstalling", async () => {
+    const store = useDocumentStore();
+    store.worktreePath = "/project/root";
+    vi.mocked(api.installDependencies).mockRejectedValue(new Error("bun missing"));
+
+    await expect(store.installProjectDependencies()).rejects.toThrow(
+      "bun missing"
+    );
+    expect(store.isInstalling).toBe(false);
   });
 });

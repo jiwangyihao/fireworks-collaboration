@@ -13,6 +13,7 @@ pub mod proxy;
 pub mod submodule;
 pub mod tasks;
 pub mod vitepress;
+pub(crate) mod vitepress_runtime;
 pub mod workspace;
 
 // Re-export all command functions

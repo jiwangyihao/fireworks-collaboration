@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as vitepressApi from "@/api/vitepress";
 import { invoke } from "@/api/tauri";
@@ -10,6 +12,18 @@ vi.mock("../tauri", () => ({
 describe("VitePress API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe("DependencyStatus contract", () => {
+    it("should use bun dependency fields", () => {
+      const source = readFileSync(resolve(process.cwd(), "src/api/vitepress.ts"), "utf8");
+
+      expect(source).toContain("bunLockExists");
+      expect(source).toContain("bunLockbExists");
+      expect(source).toContain("nodeModulesExists");
+      expect(source).not.toContain("pnpmLockExists");
+      expect(source).not.toContain("pnpmStoreExists");
+    });
   });
 
   describe("detectVitePressProject", () => {
@@ -36,11 +50,11 @@ describe("VitePress API", () => {
       const projectPath = "/test/path";
       const mockResult = {
         installed: true,
-        pnpmLockExists: true,
+        bunLockExists: true,
+        bunLockbExists: false,
         nodeModulesExists: true,
-        pnpmStoreExists: true,
         outdated: false,
-        packageManager: "pnpm",
+        packageManager: "bun",
       };
 
       vi.mocked(invoke).mockResolvedValue(mockResult);

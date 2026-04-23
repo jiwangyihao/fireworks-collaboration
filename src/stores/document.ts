@@ -120,7 +120,10 @@ export const useDocumentStore = defineStore("document", () => {
       try {
         config.value = await parseConfig(worktreePath.value);
       } catch (e) {
-        console.warn("Failed to parse config:", e);
+        console.warn(
+          "Failed to parse config, continuing with dependency check:",
+          e
+        );
       }
 
       // Check Dependencies
@@ -173,9 +176,14 @@ export const useDocumentStore = defineStore("document", () => {
   async function installProjectDependencies() {
     if (!worktreePath.value) return;
     isInstalling.value = true;
-    // 只启动安装，不在这里重置 isInstalling
-    // 完成状态由事件 vitepress://install-finish 在 View 层处理
-    await apiInstallDependencies(worktreePath.value);
+    try {
+      // 只启动安装，不在这里重置 isInstalling
+      // 完成状态由事件 vitepress://install-finish 在 View 层处理
+      await apiInstallDependencies(worktreePath.value);
+    } catch (e) {
+      isInstalling.value = false;
+      throw e;
+    }
   }
 
   // CRUD Actions

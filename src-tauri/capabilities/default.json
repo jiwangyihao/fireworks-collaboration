@@ -19,21 +19,9 @@
           "args": true
         },
         {
-          "name": "powershell",
-          "cmd": "powershell.exe",
-          "args": true
-        },
-        {
-          "name": "pnpm",
-          "cmd": "pnpm",
+          "name": "bun",
           "args": true,
-          "sidecar": false
-        },
-        {
-          "name": "node",
-          "cmd": "node",
-          "args": true,
-          "sidecar": false
+          "sidecar": true
         },
         {
           "name": "explorer",
@@ -51,16 +39,9 @@
           "args": true
         },
         {
-          "name": "pnpm",
-          "cmd": "pnpm",
+          "name": "bun",
           "args": true,
-          "sidecar": false
-        },
-        {
-          "name": "node",
-          "cmd": "node",
-          "args": true,
-          "sidecar": false
+          "sidecar": true
         }
       ]
     },

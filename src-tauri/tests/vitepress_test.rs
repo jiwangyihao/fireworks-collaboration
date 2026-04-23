@@ -212,20 +212,53 @@ async fn test_vitepress_check_dependencies() {
         .await
         .unwrap();
     assert!(!status.installed);
+    assert!(!status.bun_lock_exists);
+    assert!(!status.bun_lockb_exists);
     assert!(!status.node_modules_exists);
+    assert_eq!(status.package_manager, "bun");
 
-    // Case 2: Installed (mock files)
-    fs::write(root.join("pnpm-lock.yaml"), "").unwrap();
+    // Case 2: bun.lock without node_modules is not enough
+    fs::write(root.join("bun.lock"), "").unwrap();
+    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    assert!(!status.installed);
+    assert!(status.bun_lock_exists);
+    assert!(!status.bun_lockb_exists);
+    assert!(!status.node_modules_exists);
+    fs::remove_file(root.join("bun.lock")).unwrap();
+
+    // Case 3: bun.lockb without node_modules is not enough
+    fs::write(root.join("bun.lockb"), "legacy").unwrap();
+    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    assert!(!status.installed);
+    assert!(!status.bun_lock_exists);
+    assert!(status.bun_lockb_exists);
+    assert!(!status.node_modules_exists);
+    fs::remove_file(root.join("bun.lockb")).unwrap();
+
+    // Case 4: node_modules only is not enough
     let node_modules = root.join("node_modules");
     fs::create_dir(&node_modules).unwrap();
-    let pnpm_store = node_modules.join(".pnpm");
-    fs::create_dir(&pnpm_store).unwrap();
+    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    assert!(!status.installed);
+    assert!(!status.bun_lock_exists);
+    assert!(!status.bun_lockb_exists);
+    assert!(status.node_modules_exists);
 
+    // Case 5: bun.lock + node_modules
+    fs::write(root.join("bun.lock"), "").unwrap();
+    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    assert!(status.installed);
+    assert!(status.bun_lock_exists);
+    assert!(status.node_modules_exists);
+    assert!(!status.bun_lockb_exists);
+
+    // Case 6: bun.lockb + node_modules
+    fs::remove_file(root.join("bun.lock")).unwrap();
+    fs::write(root.join("bun.lockb"), "legacy").unwrap();
     let status = vitepress_check_dependencies(root_str).await.unwrap();
     assert!(status.installed);
-    assert!(status.pnpm_lock_exists);
-    assert!(status.node_modules_exists);
-    assert!(status.pnpm_store_exists);
+    assert!(!status.bun_lock_exists);
+    assert!(status.bun_lockb_exists);
 }
 
 #[tokio::test]

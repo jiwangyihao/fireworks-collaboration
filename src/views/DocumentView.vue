@@ -269,22 +269,19 @@ function ansiToHtml(text: string): string {
     .replace(/\x1b\[0m/g, "</span>");
 }
 
-// 解析 pnpm 进度输出
-function parsePnpmProgress(line: string) {
-  // pnpm 进度格式可能包含 ANSI 码，先清理
+// 解析安装输出中的类 pnpm 进度行；Bun 若输出兼容格式也会被收集。
+function parseInstallProgress(line: string) {
   const cleanLine = line.replace(/\x1b\[[0-9;]*m/g, "");
 
-  // 匹配格式如: Progress: resolved 150, reused 148, downloaded 2, added 150
-  // 或: Progress: resolved 150, reused 148, downloaded 2, added 150, done
-  const match = cleanLine.match(
+  const progressMatch = cleanLine.match(
     /Progress:\s*resolved\s+(\d+).*?reused\s+(\d+).*?downloaded\s+(\d+).*?added\s+(\d+)/i
   );
-  if (match) {
+  if (progressMatch) {
     installProgress.value = {
-      resolved: parseInt(match[1]) || 0,
-      reused: parseInt(match[2]) || 0,
-      downloaded: parseInt(match[3]) || 0,
-      added: parseInt(match[4]) || 0,
+      resolved: parseInt(progressMatch[1]) || 0,
+      reused: parseInt(progressMatch[2]) || 0,
+      downloaded: parseInt(progressMatch[3]) || 0,
+      added: parseInt(progressMatch[4]) || 0,
       done: cleanLine.toLowerCase().includes("done"),
     };
   }
@@ -319,26 +316,29 @@ async function handleInstallDependencies() {
     "vitepress://install-progress",
     (e) => {
       docStore.installLogs.push(e.payload);
-      parsePnpmProgress(e.payload);
+      parseInstallProgress(e.payload);
       scrollLogsToBottom();
     }
   );
 
   const unlistenFinish = await listen<boolean>(
     "vitepress://install-finish",
-    (e) => {
+    async (e) => {
       // 重置安装状态
       docStore.isInstalling = false;
       installProgress.value.done = true;
 
-      if (e.payload) {
-        toastStore.success("依赖安装成功");
-        docStore.checkProjectDependencies();
-      } else {
-        toastStore.error("依赖安装失败");
+      try {
+        if (e.payload) {
+          toastStore.success("依赖安装成功");
+          await docStore.checkProjectDependencies();
+        } else {
+          toastStore.error("依赖安装失败");
+        }
+      } finally {
+        unlistenProgress();
+        unlistenFinish(); // Self-remove
       }
-      unlistenProgress();
-      unlistenFinish(); // Self-remove
     }
   );
 
@@ -346,6 +346,7 @@ async function handleInstallDependencies() {
     docStore.installLogs.length = 0;
     await docStore.installProjectDependencies();
   } catch (e) {
+    docStore.isInstalling = false;
     toastStore.error(`启动安装失败: ${e}`);
     unlistenProgress();
     unlistenFinish();
