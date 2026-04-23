@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+pub type HttpStreamChunkHandler<'a> = dyn FnMut(&[u8]) -> anyhow::Result<()> + Send + 'a;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimingInfo {

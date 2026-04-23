@@ -1,10 +1,14 @@
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::app::commands::SharedCredentialFactory;
-use crate::app::types::{SharedConfig, SharedEffectiveCredentialStoreKind};
+use crate::app::types::{
+    AppHandle, SharedConfig, SharedEffectiveCredentialStoreKind, TauriRuntime,
+};
 use crate::core::ai::runtime::{SharedAiReason, SharedAiRuntime};
 use crate::core::ai::{
+    progress::{SharedAiProgressKind, SharedAiProgressSink, TauriSharedAiProgressSink},
     runtime::SHARED_AI_INTERNAL_HOST,
     service::{
         ensure_shared_ai_seeded, generate_commit_message_with_runtime,
@@ -17,14 +21,64 @@ use crate::core::credential::factory::EffectiveCredentialStoreKind;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerateCommitMessageInput {
+    pub request_id: String,
     pub diff: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneratePrDescriptionInput {
+    pub request_id: String,
     pub commits: Vec<String>,
     pub context: Option<String>,
+}
+
+#[async_trait]
+pub trait SharedAiCommandService: Send + Sync {
+    async fn generate_commit_message(
+        &self,
+        runtime: &SharedAiRuntime,
+        app_cfg: &crate::core::config::model::AppConfig,
+        factory: &SharedCredentialFactory,
+        input: GenerateCommitMessageInput,
+        sink: &mut dyn SharedAiProgressSink,
+    ) -> Result<StructuredCommitMessageResponse, String>;
+
+    async fn generate_pr_description(
+        &self,
+        runtime: &SharedAiRuntime,
+        app_cfg: &crate::core::config::model::AppConfig,
+        factory: &SharedCredentialFactory,
+        input: GeneratePrDescriptionInput,
+        sink: &mut dyn SharedAiProgressSink,
+    ) -> Result<PrDescriptionResponse, String>;
+}
+
+struct RuntimeSharedAiCommandService;
+
+#[async_trait]
+impl SharedAiCommandService for RuntimeSharedAiCommandService {
+    async fn generate_commit_message(
+        &self,
+        runtime: &SharedAiRuntime,
+        app_cfg: &crate::core::config::model::AppConfig,
+        factory: &SharedCredentialFactory,
+        input: GenerateCommitMessageInput,
+        sink: &mut dyn SharedAiProgressSink,
+    ) -> Result<StructuredCommitMessageResponse, String> {
+        generate_commit_message_with_runtime(runtime, app_cfg, factory, input, sink).await
+    }
+
+    async fn generate_pr_description(
+        &self,
+        runtime: &SharedAiRuntime,
+        app_cfg: &crate::core::config::model::AppConfig,
+        factory: &SharedCredentialFactory,
+        input: GeneratePrDescriptionInput,
+        sink: &mut dyn SharedAiProgressSink,
+    ) -> Result<PrDescriptionResponse, String> {
+        generate_pr_description_with_runtime(runtime, app_cfg, factory, input, sink).await
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -101,8 +155,8 @@ pub async fn generate_commit_message(
     cfg: State<'_, SharedConfig>,
     effective_store_kind: State<'_, SharedEffectiveCredentialStoreKind>,
     factory: State<'_, SharedCredentialFactory>,
+    app: tauri::AppHandle<TauriRuntime>,
 ) -> Result<StructuredCommitMessageResponse, String> {
-    let runtime = SharedAiRuntime::current();
     let app_cfg = cfg
         .lock()
         .map_err(|_| "shared_ai_upstream_failed".to_string())?
@@ -110,17 +164,20 @@ pub async fn generate_commit_message(
     let actual_kind = *effective_store_kind
         .lock()
         .map_err(|_| "shared_ai_upstream_failed".to_string())?;
+    let mut sink = TauriSharedAiProgressSink::new(
+        AppHandle::from_tauri(app),
+        input.request_id.clone(),
+        SharedAiProgressKind::CommitMessage,
+    );
 
-    if actual_kind == EffectiveCredentialStoreKind::File {
-        return Err(
-            reason_to_code(SharedAiReason::DisabledRequiresNonInteractiveStore).to_string(),
-        );
-    }
-
-    ensure_shared_ai_seeded(&runtime, &factory)
-        .map_err(|reason| reason_to_code(reason).to_string())?;
-
-    generate_commit_message_with_runtime(&runtime, &app_cfg, &factory, input).await
+    generate_commit_message_impl(
+        input,
+        app_cfg,
+        actual_kind,
+        factory.inner().clone(),
+        &mut sink,
+    )
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -129,8 +186,8 @@ pub async fn generate_pr_description(
     cfg: State<'_, SharedConfig>,
     effective_store_kind: State<'_, SharedEffectiveCredentialStoreKind>,
     factory: State<'_, SharedCredentialFactory>,
+    app: tauri::AppHandle<TauriRuntime>,
 ) -> Result<PrDescriptionResponse, String> {
-    let runtime = SharedAiRuntime::current();
     let app_cfg = cfg
         .lock()
         .map_err(|_| "shared_ai_upstream_failed".to_string())?
@@ -139,6 +196,50 @@ pub async fn generate_pr_description(
         .lock()
         .map_err(|_| "shared_ai_upstream_failed".to_string())?;
 
+    let mut sink = TauriSharedAiProgressSink::new(
+        AppHandle::from_tauri(app),
+        input.request_id.clone(),
+        SharedAiProgressKind::PrDescription,
+    );
+
+    generate_pr_description_impl(
+        input,
+        app_cfg,
+        actual_kind,
+        factory.inner().clone(),
+        &mut sink,
+    )
+    .await
+}
+
+pub async fn generate_commit_message_impl(
+    input: GenerateCommitMessageInput,
+    app_cfg: crate::core::config::model::AppConfig,
+    actual_kind: EffectiveCredentialStoreKind,
+    factory: SharedCredentialFactory,
+    sink: &mut dyn SharedAiProgressSink,
+) -> Result<StructuredCommitMessageResponse, String> {
+    generate_commit_message_impl_with_service(
+        input,
+        SharedAiRuntime::current(),
+        app_cfg,
+        actual_kind,
+        factory,
+        sink,
+        &RuntimeSharedAiCommandService,
+    )
+    .await
+}
+
+pub async fn generate_commit_message_impl_with_service<S: SharedAiCommandService>(
+    input: GenerateCommitMessageInput,
+    runtime: SharedAiRuntime,
+    app_cfg: crate::core::config::model::AppConfig,
+    actual_kind: EffectiveCredentialStoreKind,
+    factory: SharedCredentialFactory,
+    sink: &mut dyn SharedAiProgressSink,
+    service: &S,
+) -> Result<StructuredCommitMessageResponse, String> {
     if actual_kind == EffectiveCredentialStoreKind::File {
         return Err(
             reason_to_code(SharedAiReason::DisabledRequiresNonInteractiveStore).to_string(),
@@ -148,7 +249,51 @@ pub async fn generate_pr_description(
     ensure_shared_ai_seeded(&runtime, &factory)
         .map_err(|reason| reason_to_code(reason).to_string())?;
 
-    generate_pr_description_with_runtime(&runtime, &app_cfg, &factory, input).await
+    service
+        .generate_commit_message(&runtime, &app_cfg, &factory, input, sink)
+        .await
+}
+
+pub async fn generate_pr_description_impl(
+    input: GeneratePrDescriptionInput,
+    app_cfg: crate::core::config::model::AppConfig,
+    actual_kind: EffectiveCredentialStoreKind,
+    factory: SharedCredentialFactory,
+    sink: &mut dyn SharedAiProgressSink,
+) -> Result<PrDescriptionResponse, String> {
+    generate_pr_description_impl_with_service(
+        input,
+        SharedAiRuntime::current(),
+        app_cfg,
+        actual_kind,
+        factory,
+        sink,
+        &RuntimeSharedAiCommandService,
+    )
+    .await
+}
+
+pub async fn generate_pr_description_impl_with_service<S: SharedAiCommandService>(
+    input: GeneratePrDescriptionInput,
+    runtime: SharedAiRuntime,
+    app_cfg: crate::core::config::model::AppConfig,
+    actual_kind: EffectiveCredentialStoreKind,
+    factory: SharedCredentialFactory,
+    sink: &mut dyn SharedAiProgressSink,
+    service: &S,
+) -> Result<PrDescriptionResponse, String> {
+    if actual_kind == EffectiveCredentialStoreKind::File {
+        return Err(
+            reason_to_code(SharedAiReason::DisabledRequiresNonInteractiveStore).to_string(),
+        );
+    }
+
+    ensure_shared_ai_seeded(&runtime, &factory)
+        .map_err(|reason| reason_to_code(reason).to_string())?;
+
+    service
+        .generate_pr_description(&runtime, &app_cfg, &factory, input, sink)
+        .await
 }
 
 pub fn reject_reserved_mapping(host: &str, _username: &str) -> Result<(), String> {

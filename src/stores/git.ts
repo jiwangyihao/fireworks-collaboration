@@ -4,6 +4,7 @@ import {
   generateAiCommitMessage as requestAiCommitMessage,
   generateAiPrDescription as requestAiPrDescription,
   getSharedAiStatus,
+  listenSharedAiProgress,
 } from "@/api/ai";
 import { recordTokenUsage } from "@/utils/token-tracker";
 import type { StructuredCommitMessage } from "@/utils/git-types";
@@ -40,6 +41,124 @@ import {
   createReviewCommentReply,
 } from "@/utils/github-api";
 import { useProjectStore } from "@/stores/project";
+
+function createAiRequestId(): string {
+  return globalThis.crypto?.randomUUID?.() ??
+    `ai-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+const AI_PROGRESS_DEBOUNCE_MS = 300;
+
+type AiProgressRuntime = {
+  unlisten: (() => void) | null;
+  timeoutId: ReturnType<typeof setTimeout> | null;
+  pendingStatus: string | null;
+  hasVisibleStatus: boolean;
+};
+
+const aiProgressRuntimeByStore = new WeakMap<object, {
+  commit: AiProgressRuntime;
+  pr: AiProgressRuntime;
+}>();
+
+function createAiProgressRuntime(): AiProgressRuntime {
+  return {
+    unlisten: null,
+    timeoutId: null,
+    pendingStatus: null,
+    hasVisibleStatus: false,
+  };
+}
+
+function getAiProgressRuntimes(store: object) {
+  let runtimes = aiProgressRuntimeByStore.get(store);
+
+  if (!runtimes) {
+    runtimes = {
+      commit: createAiProgressRuntime(),
+      pr: createAiProgressRuntime(),
+    };
+    aiProgressRuntimeByStore.set(store, runtimes);
+  }
+
+  return runtimes;
+}
+
+function clearAiProgressTimer(runtime: AiProgressRuntime) {
+  if (runtime.timeoutId) {
+    clearTimeout(runtime.timeoutId);
+    runtime.timeoutId = null;
+  }
+
+  runtime.pendingStatus = null;
+}
+
+function cleanupAiProgressListener(runtime: AiProgressRuntime) {
+  runtime.unlisten?.();
+  runtime.unlisten = null;
+}
+
+function isTokenProgressStatus(status: string): boolean {
+  return status.startsWith("思考中:") || status.startsWith("输出中:") ||
+    status.includes("tokens");
+}
+
+function applyAiProgressStatus(args: {
+  runtime: AiProgressRuntime;
+  status: string;
+  isActiveRequest: () => boolean;
+  getCurrentStatus: () => string;
+  setStatus: (status: string) => void;
+}) {
+  const { runtime, status, isActiveRequest, getCurrentStatus, setStatus } = args;
+
+  if (!isActiveRequest()) {
+    return;
+  }
+
+  const currentStatus = getCurrentStatus();
+
+  if (status === currentStatus || status === runtime.pendingStatus) {
+    return;
+  }
+
+  if (isTokenProgressStatus(status)) {
+    clearAiProgressTimer(runtime);
+    runtime.hasVisibleStatus = true;
+    setStatus(status);
+    return;
+  }
+
+  if (!runtime.hasVisibleStatus) {
+    runtime.hasVisibleStatus = true;
+    setStatus(status);
+    return;
+  }
+
+  if (runtime.timeoutId) {
+    clearTimeout(runtime.timeoutId);
+  }
+
+  runtime.pendingStatus = status;
+  runtime.timeoutId = setTimeout(() => {
+    runtime.timeoutId = null;
+
+    if (!isActiveRequest()) {
+      runtime.pendingStatus = null;
+      return;
+    }
+
+    const nextStatus = runtime.pendingStatus;
+    runtime.pendingStatus = null;
+
+    if (!nextStatus) {
+      return;
+    }
+
+    runtime.hasVisibleStatus = true;
+    setStatus(nextStatus);
+  }, AI_PROGRESS_DEBOUNCE_MS);
+}
 
 export interface BranchInfo {
   name: string;
@@ -279,7 +398,8 @@ export const useGitStore = defineStore("git", {
     loading: false,
     error: null as string | null,
     aiGenerating: false,
-    aiGeneratingStatus: "" as string, // 详细的生成状态，如"收集 Diff"、"计算 Token"等
+    aiGeneratingStatus: "" as string,
+    activeAiRequestId: null as string | null,
     // E3.2: PR & Sync State
     prStatus: null as PrInfo | null,
     syncStatus: { ahead: 0, behind: 0 },
@@ -316,6 +436,7 @@ export const useGitStore = defineStore("git", {
     },
     aiPrGenerating: false,
     aiPrGeneratingStatus: "" as string,
+    activeAiPrRequestId: null as string | null,
 
     // E3.5: Branch comparison for PR creation
     branchComparison: null as {
@@ -1210,21 +1331,62 @@ export const useGitStore = defineStore("git", {
       const wsStore = useWorkspaceStore();
       const root = wsStore.activeRoot;
       const branch = this.status?.currentBranch ?? "unknown";
+      const requestId = createAiRequestId();
+      const progressRuntime = getAiProgressRuntimes(this).pr;
+
+      clearAiProgressTimer(progressRuntime);
+      cleanupAiProgressListener(progressRuntime);
+      progressRuntime.hasVisibleStatus = false;
+
+      this.activeAiPrRequestId = requestId;
       this.aiPrGenerating = true;
-      this.aiPrGeneratingStatus = "生成 PR 描述...";
+      this.aiPrGeneratingStatus = "准备提交记录...";
+      progressRuntime.hasVisibleStatus = true;
 
       try {
+        try {
+          const unlisten = await listenSharedAiProgress(
+            requestId,
+            "pr_description",
+            (status) => {
+              applyAiProgressStatus({
+                runtime: progressRuntime,
+                status,
+                isActiveRequest: () => this.activeAiPrRequestId === requestId,
+                getCurrentStatus: () => this.aiPrGeneratingStatus,
+                setStatus: (nextStatus) => {
+                  this.aiPrGeneratingStatus = nextStatus;
+                },
+              });
+            },
+          );
+
+          if (this.activeAiPrRequestId === requestId) {
+            progressRuntime.unlisten = unlisten;
+          } else {
+            unlisten();
+          }
+        } catch (error) {
+          console.warn("Failed to subscribe shared AI progress:", error);
+        }
+
         const commits = this.branchComparison.commits
           .map((commit) => commit?.commit?.message || commit?.message || "")
           .filter((message): message is string => Boolean(message.trim()));
 
         if (commits.length === 0) return;
 
-        const result = await requestAiPrDescription({ commits, context });
+        const result = await requestAiPrDescription({
+          requestId,
+          commits,
+          context,
+        });
         const { usage, title, body } = result;
 
-        this.draftPrMetadata.title = title;
-        this.draftPrMetadata.body = body;
+        if (this.activeAiPrRequestId === requestId) {
+          this.draftPrMetadata.title = title;
+          this.draftPrMetadata.body = body;
+        }
 
         if (root) {
           recordTokenUsage(
@@ -1238,10 +1400,18 @@ export const useGitStore = defineStore("git", {
         }
       } catch (e) {
         console.error("Failed to generate AI PR description:", e);
-        this.error = "AI 生成失败，请重试";
+        if (this.activeAiPrRequestId === requestId) {
+          this.error = "AI 生成失败，请重试";
+        }
       } finally {
-        this.aiPrGenerating = false;
-        this.aiPrGeneratingStatus = "";
+        if (this.activeAiPrRequestId === requestId) {
+          clearAiProgressTimer(progressRuntime);
+          cleanupAiProgressListener(progressRuntime);
+          progressRuntime.hasVisibleStatus = false;
+          this.activeAiPrRequestId = null;
+          this.aiPrGenerating = false;
+          this.aiPrGeneratingStatus = "";
+        }
       }
     },
 
@@ -1254,10 +1424,45 @@ export const useGitStore = defineStore("git", {
       const branch = this.status?.currentBranch ?? "unknown";
       if (!root && !customDiff) return;
 
+      const requestId = createAiRequestId();
+      const progressRuntime = getAiProgressRuntimes(this).commit;
+
+      clearAiProgressTimer(progressRuntime);
+      cleanupAiProgressListener(progressRuntime);
+      progressRuntime.hasVisibleStatus = false;
+
+      this.activeAiRequestId = requestId;
       this.aiGenerating = true;
-      this.aiGeneratingStatus = "收集 Diff...";
+      this.aiGeneratingStatus = "解析 Diff 结构...";
+      progressRuntime.hasVisibleStatus = true;
 
       try {
+        try {
+          const unlisten = await listenSharedAiProgress(
+            requestId,
+            "commit_message",
+            (status) => {
+              applyAiProgressStatus({
+                runtime: progressRuntime,
+                status,
+                isActiveRequest: () => this.activeAiRequestId === requestId,
+                getCurrentStatus: () => this.aiGeneratingStatus,
+                setStatus: (nextStatus) => {
+                  this.aiGeneratingStatus = nextStatus;
+                },
+              });
+            },
+          );
+
+          if (this.activeAiRequestId === requestId) {
+            progressRuntime.unlisten = unlisten;
+          } else {
+            unlisten();
+          }
+        } catch (error) {
+          console.warn("Failed to subscribe shared AI progress:", error);
+        }
+
         let diff = customDiff;
 
         if (!diff) {
@@ -1274,9 +1479,7 @@ export const useGitStore = defineStore("git", {
           throw new Error("No staged changes to generate commit message for.");
         }
 
-        this.aiGeneratingStatus = "生成提交信息...";
-
-        const result = await requestAiCommitMessage({ diff });
+        const result = await requestAiCommitMessage({ requestId, diff });
         const { usage, ...message } = result;
 
         if (root) {
@@ -1292,11 +1495,19 @@ export const useGitStore = defineStore("git", {
 
         return message;
       } catch (e: any) {
-        this.error = String(e);
+        if (this.activeAiRequestId === requestId) {
+          this.error = String(e);
+        }
         throw e;
       } finally {
-        this.aiGenerating = false;
-        this.aiGeneratingStatus = "";
+        if (this.activeAiRequestId === requestId) {
+          clearAiProgressTimer(progressRuntime);
+          cleanupAiProgressListener(progressRuntime);
+          progressRuntime.hasVisibleStatus = false;
+          this.activeAiRequestId = null;
+          this.aiGenerating = false;
+          this.aiGeneratingStatus = "";
+        }
       }
     },
 

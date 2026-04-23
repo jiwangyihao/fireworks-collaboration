@@ -25,7 +25,7 @@ use crate::core::ip_pool::IpOutcome;
 use crate::core::tls::util::{decide_sni_host_with_proxy, proxy_present};
 use crate::core::tls::verifier::{create_client_config, create_client_config_with_expected_name};
 
-use super::types::{HttpRequestInput, HttpResponseOutput, TimingInfo};
+use super::types::{HttpRequestInput, HttpResponseOutput, HttpStreamChunkHandler, TimingInfo};
 
 /// 内部简单 HTTP 客户端：使用手动连接 + hyper `client::conn，便于自定义` SNI
 pub struct HttpClient {
@@ -61,6 +61,22 @@ impl HttpClient {
 
     /// 发送单个 HTTPS 请求，支持覆盖 SNI（伪 SNI）与时序统计
     pub async fn send(&self, input: HttpRequestInput) -> Result<HttpResponseOutput> {
+        self.send_inner(input, None).await
+    }
+
+    pub async fn send_stream(
+        &self,
+        input: HttpRequestInput,
+        on_chunk: &mut HttpStreamChunkHandler<'_>,
+    ) -> Result<HttpResponseOutput> {
+        self.send_inner(input, Some(on_chunk)).await
+    }
+
+    async fn send_inner(
+        &self,
+        input: HttpRequestInput,
+        mut on_chunk: Option<&mut HttpStreamChunkHandler<'_>>,
+    ) -> Result<HttpResponseOutput> {
         let url: Uri = input.url.parse::<Uri>().context("invalid URL")?;
         if url.scheme_str() != Some("https") && url.scheme_str() != Some("http") {
             return Err(anyhow!("only http/https are supported"));
@@ -306,6 +322,7 @@ impl HttpClient {
                 Ok(mut resp) => {
                     let first_byte_ms = start_first.elapsed().as_millis() as u32;
                     let status = resp.status().as_u16();
+                    let should_forward_stream_chunks = (200..300).contains(&status);
                     let mut headers: HashMap<String, String> = HashMap::new();
                     for (k, v) in resp.headers().iter() {
                         if let Ok(vs) = v.to_str() {
@@ -317,7 +334,14 @@ impl HttpClient {
                     let mut read_failed = false;
                     while let Some(next) = resp.body_mut().data().await {
                         match next {
-                            Ok(chunk) => buf.extend_from_slice(&chunk),
+                            Ok(chunk) => {
+                                if should_forward_stream_chunks {
+                                    if let Some(handler) = on_chunk.as_mut() {
+                                        handler(chunk.as_ref()).context("stream handler failed")?;
+                                    }
+                                }
+                                buf.extend_from_slice(&chunk)
+                            }
                             Err(e) => {
                                 errors
                                     .push(format!("read body error from {}: {}", connect_addr, e));

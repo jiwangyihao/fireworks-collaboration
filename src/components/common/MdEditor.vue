@@ -232,9 +232,7 @@ const { handleLinkClick } = useExternalLink();
           >
             <span v-if="aiLoading" class="flex items-center gap-1">
               <span class="loading loading-spinner loading-xs"></span>
-              <span class="text-[10px] truncate max-w-24">{{
-                aiStatus || "生成中..."
-              }}</span>
+              <span class="text-[10px] truncate max-w-24">{{ aiStatus }}</span>
             </span>
             <span v-else class="flex items-center gap-1">
               <BaseIcon icon="ph--sparkle-fill" class="w-3.5 h-3.5" />

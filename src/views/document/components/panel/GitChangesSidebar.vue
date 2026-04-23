@@ -89,9 +89,7 @@ const discardAllMode = ref(false); // true = discard all, false = discard single
 
 // Computed
 const isAiGenerating = computed(() => gitStore.aiGenerating);
-const aiGeneratingStatus = computed(
-  () => gitStore.aiGeneratingStatus || "生成中...",
-);
+const aiGeneratingStatus = computed(() => gitStore.aiGeneratingStatus);
 const sharedAiUnavailable = computed(() => gitStore.sharedAiAvailable === false);
 const sharedAiUnavailableReason = computed(() =>
   formatSharedAiUnavailableReason(gitStore.sharedAiReason),

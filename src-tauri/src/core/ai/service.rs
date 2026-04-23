@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -15,9 +16,13 @@ use crate::core::ai::runtime::{
     SHARED_AI_INTERNAL_USERNAME,
 };
 use crate::core::{
+    ai::progress::SharedAiProgressSink,
     config::model::AppConfig,
     credential::Credential,
-    http::{client::HttpClient, types::HttpRequestInput},
+    http::{
+        client::HttpClient,
+        types::{HttpRequestInput, HttpResponseOutput},
+    },
 };
 
 const SHARED_AI_DIFF_MAX_CHARS: usize = 12_000;
@@ -102,11 +107,18 @@ struct OpenAiReasoningConfig {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+struct OpenAiStreamOptions {
+    include_usage: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
 struct OpenAiChatCompletionRequest {
     model: String,
     messages: Vec<OpenAiChatMessageRequest>,
     temperature: f32,
     stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream_options: Option<OpenAiStreamOptions>,
     max_tokens: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     service_tier: Option<&'static str>,
@@ -317,7 +329,10 @@ fn build_openai_request(
                 model: runtime.default_model.clone(),
                 messages,
                 temperature: 0.2,
-                stream: false,
+                stream: true,
+                stream_options: Some(OpenAiStreamOptions {
+                    include_usage: true,
+                }),
                 max_tokens: SHARED_AI_MAX_COMPLETION_TOKENS,
                 service_tier: None,
                 reasoning: None,
@@ -328,7 +343,10 @@ fn build_openai_request(
             model: runtime.default_model.clone(),
             messages,
             temperature: 0.2,
-            stream: false,
+            stream: true,
+            stream_options: Some(OpenAiStreamOptions {
+                include_usage: true,
+            }),
             max_tokens: SHARED_AI_MAX_COMPLETION_TOKENS,
             service_tier: Some("priority"),
             reasoning: Some(OpenAiReasoningConfig {
@@ -433,28 +451,278 @@ where
     }
 }
 
-async fn post_chat_completion(
+#[async_trait]
+trait SharedAiTransport: Send + Sync {
+    async fn send_chat_completion(
+        &self,
+        runtime: &SharedAiRuntime,
+        app_cfg: &AppConfig,
+        bearer_token: &str,
+        request: OpenAiChatCompletionRequest,
+        on_chunk: &mut (dyn FnMut(Vec<u8>) -> Result<(), String> + Send),
+    ) -> Result<HttpResponseOutput, String>;
+}
+
+struct RuntimeSharedAiTransport;
+
+#[async_trait]
+impl SharedAiTransport for RuntimeSharedAiTransport {
+    async fn send_chat_completion(
+        &self,
+        runtime: &SharedAiRuntime,
+        app_cfg: &AppConfig,
+        bearer_token: &str,
+        request: OpenAiChatCompletionRequest,
+        on_chunk: &mut (dyn FnMut(Vec<u8>) -> Result<(), String> + Send),
+    ) -> Result<HttpResponseOutput, String> {
+        let client = HttpClient::new(app_cfg.clone());
+        let body = serde_json::to_string(&request)
+            .map_err(|_| map_ai_contract_error("request_encode_failed").to_string())?;
+        let request = build_shared_ai_request_input(runtime, bearer_token, body);
+
+        with_shared_ai_timeout(runtime.timeout_ms, async move {
+            let mut chunk_handler =
+                |chunk: &[u8]| on_chunk(chunk.to_vec()).map_err(anyhow::Error::msg);
+
+            client
+                .send_stream(request, &mut chunk_handler)
+                .await
+                .map_err(|error| {
+                    let error_code = map_ai_request_error(&error.to_string());
+                    tracing::warn!(
+                        target = "shared_ai",
+                        error_code,
+                        "shared ai upstream request failed"
+                    );
+                    error_code.to_string()
+                })
+        })
+        .await
+    }
+}
+
+#[derive(Debug, Clone)]
+struct OpenAiStreamResult {
+    content: String,
+    usage: Option<OpenAiUsage>,
+}
+
+#[derive(Default)]
+struct OpenAiStreamCollector {
+    pending_bytes: Vec<u8>,
+    reasoning_content: String,
+    content: String,
+    usage: Option<OpenAiUsage>,
+}
+
+impl OpenAiStreamCollector {
+    fn push_chunk(
+        &mut self,
+        chunk: &[u8],
+        sink: &mut dyn SharedAiProgressSink,
+    ) -> Result<(), String> {
+        self.pending_bytes.extend_from_slice(chunk);
+        self.process_complete_events(sink)
+    }
+
+    fn finish(mut self, sink: &mut dyn SharedAiProgressSink) -> Result<OpenAiStreamResult, String> {
+        self.process_complete_events(sink)?;
+
+        if !self.pending_bytes.is_empty()
+            && self
+                .pending_bytes
+                .iter()
+                .any(|byte| !byte.is_ascii_whitespace())
+        {
+            let remaining = std::mem::take(&mut self.pending_bytes);
+            self.process_event(&remaining, sink)?;
+        }
+
+        if self.content.trim().is_empty() {
+            return Err(map_ai_contract_error("missing_choice").to_string());
+        }
+
+        Ok(OpenAiStreamResult {
+            content: self.content,
+            usage: self.usage,
+        })
+    }
+
+    fn process_complete_events(
+        &mut self,
+        sink: &mut dyn SharedAiProgressSink,
+    ) -> Result<(), String> {
+        while let Some((event_end, delimiter_len)) = find_sse_event_boundary(&self.pending_bytes) {
+            let event = self.pending_bytes[..event_end].to_vec();
+            self.pending_bytes.drain(..event_end + delimiter_len);
+            self.process_event(&event, sink)?;
+        }
+
+        Ok(())
+    }
+
+    fn process_event(
+        &mut self,
+        event: &[u8],
+        sink: &mut dyn SharedAiProgressSink,
+    ) -> Result<(), String> {
+        let text = std::str::from_utf8(event)
+            .map_err(|_| map_ai_contract_error("invalid_json").to_string())?;
+        let trimmed = text.trim();
+
+        if trimmed.is_empty() || trimmed.starts_with(':') {
+            return Ok(());
+        }
+
+        let mut saw_data = false;
+        for line in text.lines() {
+            let Some(payload) = line.strip_prefix("data:") else {
+                continue;
+            };
+            let payload = payload.trim();
+            if payload.is_empty() {
+                continue;
+            }
+            if payload == "[DONE]" {
+                saw_data = true;
+                continue;
+            }
+
+            let value: serde_json::Value = serde_json::from_str(payload)
+                .map_err(|_| map_ai_contract_error("invalid_json").to_string())?;
+            saw_data = true;
+            self.consume_stream_value(&value, sink);
+        }
+
+        if saw_data {
+            Ok(())
+        } else {
+            Err(map_ai_contract_error("invalid_json").to_string())
+        }
+    }
+
+    fn consume_stream_value(
+        &mut self,
+        value: &serde_json::Value,
+        sink: &mut dyn SharedAiProgressSink,
+    ) {
+        if let Some(usage) = value.get("usage") {
+            if !usage.is_null() {
+                self.usage = serde_json::from_value::<OpenAiUsage>(usage.clone()).ok();
+            }
+        }
+
+        let mut reasoning_fragments = Vec::new();
+        let mut output_fragments = Vec::new();
+
+        if let Some(kind) = value.get("type").and_then(serde_json::Value::as_str) {
+            match kind {
+                "response.reasoning.delta" | "response.reasoning_summary_text.delta" => {
+                    if let Some(delta) = value.get("delta").or_else(|| value.get("text")) {
+                        collect_text_fragments(delta, &mut reasoning_fragments);
+                    }
+                }
+                "response.output_text.delta" => {
+                    if let Some(delta) = value.get("delta").or_else(|| value.get("text")) {
+                        collect_text_fragments(delta, &mut output_fragments);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(choices) = value.get("choices").and_then(serde_json::Value::as_array) {
+            for choice in choices {
+                if let Some(delta) = choice.get("delta") {
+                    for field in ["reasoning", "reasoning_content", "reasoning_text"] {
+                        if let Some(value) = delta.get(field) {
+                            collect_text_fragments(value, &mut reasoning_fragments);
+                        }
+                    }
+                    if let Some(value) = delta.get("content") {
+                        collect_text_fragments(value, &mut output_fragments);
+                    }
+                }
+            }
+        }
+
+        for fragment in reasoning_fragments
+            .into_iter()
+            .filter(|fragment| !fragment.is_empty())
+        {
+            self.reasoning_content.push_str(&fragment);
+            sink.emit(&format!(
+                "思考中: {} tokens",
+                estimate_stream_tokens(&self.reasoning_content)
+            ));
+        }
+
+        for fragment in output_fragments
+            .into_iter()
+            .filter(|fragment| !fragment.is_empty())
+        {
+            self.content.push_str(&fragment);
+            sink.emit(&format!(
+                "输出中: {} tokens",
+                estimate_stream_tokens(&self.content)
+            ));
+        }
+    }
+}
+
+fn find_sse_event_boundary(buffer: &[u8]) -> Option<(usize, usize)> {
+    let mut index = 0usize;
+    while index < buffer.len() {
+        if index + 1 < buffer.len() && buffer[index] == b'\n' && buffer[index + 1] == b'\n' {
+            return Some((index, 2));
+        }
+        if index + 3 < buffer.len() && &buffer[index..index + 4] == b"\r\n\r\n" {
+            return Some((index, 4));
+        }
+        index += 1;
+    }
+    None
+}
+
+fn collect_text_fragments(value: &serde_json::Value, fragments: &mut Vec<String>) {
+    match value {
+        serde_json::Value::String(text) => fragments.push(text.clone()),
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_text_fragments(item, fragments);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for field in ["text", "content", "delta", "reasoning_content"] {
+                if let Some(value) = map.get(field) {
+                    collect_text_fragments(value, fragments);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn estimate_stream_tokens(content: &str) -> u32 {
+    let visible_chars = content.chars().count() as u32;
+    if visible_chars == 0 {
+        0
+    } else {
+        visible_chars.saturating_add(2) / 3
+    }
+}
+
+async fn post_chat_completion_with_transport<T: SharedAiTransport + ?Sized>(
     runtime: &SharedAiRuntime,
     app_cfg: &AppConfig,
     bearer_token: &str,
     request: OpenAiChatCompletionRequest,
-) -> Result<OpenAiChatResponse, String> {
-    let client = HttpClient::new(app_cfg.clone());
-    let body = serde_json::to_string(&request)
-        .map_err(|_| map_ai_contract_error("request_encode_failed").to_string())?;
-    let request = build_shared_ai_request_input(runtime, bearer_token, body);
-    let response = with_shared_ai_timeout(runtime.timeout_ms, async move {
-        client.send(request).await.map_err(|error| {
-            let error_code = map_ai_request_error(&error.to_string());
-            tracing::warn!(
-                target = "shared_ai",
-                error_code,
-                "shared ai upstream request failed"
-            );
-            error_code.to_string()
-        })
-    })
-    .await?;
+    on_chunk: &mut (dyn FnMut(Vec<u8>) -> Result<(), String> + Send),
+    transport: &T,
+) -> Result<HttpResponseOutput, String> {
+    let response = transport
+        .send_chat_completion(runtime, app_cfg, bearer_token, request, on_chunk)
+        .await?;
 
     if !response.ok {
         let error_code = map_ai_http_status_error(response.status);
@@ -467,12 +735,7 @@ async fn post_chat_completion(
         return Err(error_code.to_string());
     }
 
-    let decoded_body = BASE64
-        .decode(response.body_base64.as_bytes())
-        .map_err(|_| map_ai_contract_error("invalid_json").to_string())?;
-
-    serde_json::from_slice(&decoded_body)
-        .map_err(|_| map_ai_contract_error("invalid_json").to_string())
+    Ok(response)
 }
 
 pub async fn generate_commit_message_with_runtime(
@@ -480,25 +743,52 @@ pub async fn generate_commit_message_with_runtime(
     app_cfg: &AppConfig,
     factory: &SharedCredentialFactory,
     input: GenerateCommitMessageInput,
+    sink: &mut dyn SharedAiProgressSink,
+) -> Result<StructuredCommitMessageResponse, String> {
+    generate_commit_message_with_transport(
+        runtime,
+        app_cfg,
+        factory,
+        input,
+        sink,
+        &RuntimeSharedAiTransport,
+    )
+    .await
+}
+
+async fn generate_commit_message_with_transport<T: SharedAiTransport + ?Sized>(
+    runtime: &SharedAiRuntime,
+    app_cfg: &AppConfig,
+    factory: &SharedCredentialFactory,
+    input: GenerateCommitMessageInput,
+    sink: &mut dyn SharedAiProgressSink,
+    transport: &T,
 ) -> Result<StructuredCommitMessageResponse, String> {
     ensure_shared_ai_seeded(runtime, factory)
         .map_err(|reason| map_shared_ai_reason(reason).to_string())?;
 
+    sink.emit("解析 Diff 结构...");
     let compacted_diff = compact_diff_for_prompt(&input.diff, SHARED_AI_DIFF_MAX_CHARS);
+    sink.emit("计算 Token 数量...");
     let bearer_token = load_shared_ai_token(factory)?;
     let request = build_commit_request_body(runtime, &input.diff, &compacted_diff);
-    let response = post_chat_completion(runtime, app_cfg, &bearer_token, request).await?;
-    let payload = normalize_model_payload(
-        &response
-            .choices
-            .first()
-            .ok_or_else(|| map_ai_contract_error("missing_choice").to_string())?
-            .message
-            .content,
-    )?;
+    sink.emit("生成提交信息...");
+    let mut collector = OpenAiStreamCollector::default();
+    let mut on_chunk = |chunk: Vec<u8>| collector.push_chunk(&chunk, sink);
+    let _response = post_chat_completion_with_transport(
+        runtime,
+        app_cfg,
+        &bearer_token,
+        request,
+        &mut on_chunk,
+        transport,
+    )
+    .await?;
+    let stream = collector.finish(sink)?;
+    let payload = normalize_model_payload(&stream.content)?;
     let mut structured: StructuredCommitMessageResponse = serde_json::from_str(&payload)
         .map_err(|_| map_ai_contract_error("invalid_json").to_string())?;
-    structured.usage = parse_usage(response.usage, &runtime.default_model);
+    structured.usage = parse_usage(stream.usage, &runtime.default_model);
 
     tracing::info!(
         target = "shared_ai",
@@ -515,24 +805,50 @@ pub async fn generate_pr_description_with_runtime(
     app_cfg: &AppConfig,
     factory: &SharedCredentialFactory,
     input: GeneratePrDescriptionInput,
+    sink: &mut dyn SharedAiProgressSink,
+) -> Result<PrDescriptionResponse, String> {
+    generate_pr_description_with_transport(
+        runtime,
+        app_cfg,
+        factory,
+        input,
+        sink,
+        &RuntimeSharedAiTransport,
+    )
+    .await
+}
+
+async fn generate_pr_description_with_transport<T: SharedAiTransport + ?Sized>(
+    runtime: &SharedAiRuntime,
+    app_cfg: &AppConfig,
+    factory: &SharedCredentialFactory,
+    input: GeneratePrDescriptionInput,
+    sink: &mut dyn SharedAiProgressSink,
+    transport: &T,
 ) -> Result<PrDescriptionResponse, String> {
     ensure_shared_ai_seeded(runtime, factory)
         .map_err(|reason| map_shared_ai_reason(reason).to_string())?;
 
+    sink.emit("准备提交记录...");
     let bearer_token = load_shared_ai_token(factory)?;
     let request = build_pr_request_body(runtime, &input);
-    let response = post_chat_completion(runtime, app_cfg, &bearer_token, request).await?;
-    let payload = normalize_model_payload(
-        &response
-            .choices
-            .first()
-            .ok_or_else(|| map_ai_contract_error("missing_choice").to_string())?
-            .message
-            .content,
-    )?;
+    sink.emit("生成中...");
+    let mut collector = OpenAiStreamCollector::default();
+    let mut on_chunk = |chunk: Vec<u8>| collector.push_chunk(&chunk, sink);
+    let _response = post_chat_completion_with_transport(
+        runtime,
+        app_cfg,
+        &bearer_token,
+        request,
+        &mut on_chunk,
+        transport,
+    )
+    .await?;
+    let stream = collector.finish(sink)?;
+    let payload = normalize_model_payload(&stream.content)?;
     let mut structured: PrDescriptionResponse = serde_json::from_str(&payload)
         .map_err(|_| map_ai_contract_error("invalid_json").to_string())?;
-    structured.usage = parse_usage(response.usage, &runtime.default_model);
+    structured.usage = parse_usage(stream.usage, &runtime.default_model);
 
     tracing::info!(
         target = "shared_ai",
@@ -626,16 +942,24 @@ pub fn ensure_shared_ai_seeded(
 
 #[cfg(test)]
 mod tests {
+    use std::convert::Infallible;
+    use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::core::ai::runtime::{SharedAiReason, SharedAiRuntime};
+    use crate::core::ai::{
+        is_allowed_shared_ai_status,
+        runtime::{SharedAiReason, SharedAiRuntime},
+    };
     use crate::core::credential::{
         config::{CredentialConfig, StorageType},
         factory::CredentialStoreFactory,
         storage::{CredentialStore, CredentialStoreError, CredentialStoreResult},
         Credential,
     };
+    use crate::core::http::types::TimingInfo;
+    use hyper::service::{make_service_fn, service_fn};
+    use hyper::{Body, Response, Server};
 
     #[test]
     fn test_compact_diff_for_prompt_clamps_large_diff_without_ai_subrequests() {
@@ -802,6 +1126,7 @@ mod tests {
             .collect::<Vec<_>>();
         let context_tail = "context-tail-marker";
         let input = GeneratePrDescriptionInput {
+            request_id: "req-pr-truncate".to_string(),
             commits,
             context: Some(format!("{}{}", "c".repeat(4_000), context_tail)),
         };
@@ -826,6 +1151,7 @@ mod tests {
             None,
         );
         let input = GeneratePrDescriptionInput {
+            request_id: "req-pr-limit".to_string(),
             commits: vec!["feat(repo): add shared ai channel".to_string()],
             context: None,
         };
@@ -851,6 +1177,13 @@ mod tests {
         assert!(value.get("service_tier").is_none());
         assert!(value.get("reasoning").is_none());
         assert!(value.get("include").is_none());
+        assert_eq!(value.get("stream").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            value
+                .pointer("/stream_options/include_usage")
+                .and_then(|v| v.as_bool()),
+            Some(true)
+        );
     }
 
     #[test]
@@ -912,7 +1245,10 @@ mod tests {
                     content: "hello".to_string(),
                 }],
                 temperature: 0.2,
-                stream: false,
+                stream: true,
+                stream_options: Some(OpenAiStreamOptions {
+                    include_usage: true,
+                }),
                 max_tokens: SHARED_AI_MAX_COMPLETION_TOKENS,
                 service_tier: Some("priority"),
                 reasoning: Some(OpenAiReasoningConfig {
@@ -936,7 +1272,10 @@ mod tests {
                     }
                 ],
                 "temperature": request.temperature,
-                "stream": false,
+                "stream": true,
+                "stream_options": {
+                    "include_usage": true
+                },
                 "max_tokens": SHARED_AI_MAX_COMPLETION_TOKENS,
                 "service_tier": "priority",
                 "reasoning": {
@@ -946,6 +1285,401 @@ mod tests {
                 "include": ["reasoning.encrypted_content"]
             })
         );
+    }
+
+    #[derive(Default)]
+    struct CapturingProgressSink {
+        statuses: Vec<String>,
+    }
+
+    impl SharedAiProgressSink for CapturingProgressSink {
+        fn emit(&mut self, status: &str) {
+            self.statuses.push(status.to_string());
+        }
+    }
+
+    #[derive(Clone)]
+    struct StubStreamTransport {
+        chunks: Vec<Vec<u8>>,
+        state: Arc<Mutex<StubStreamTransportState>>,
+    }
+
+    #[derive(Default)]
+    struct StubStreamTransportState {
+        calls: usize,
+        requests: Vec<OpenAiChatCompletionRequest>,
+    }
+
+    impl StubStreamTransport {
+        fn new(chunks: Vec<&str>) -> Self {
+            Self {
+                chunks: chunks
+                    .into_iter()
+                    .map(|chunk| chunk.as_bytes().to_vec())
+                    .collect(),
+                state: Arc::new(Mutex::new(StubStreamTransportState::default())),
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.state.lock().unwrap().calls
+        }
+
+        fn first_request(&self) -> OpenAiChatCompletionRequest {
+            self.state.lock().unwrap().requests[0].clone()
+        }
+    }
+
+    #[async_trait]
+    impl SharedAiTransport for StubStreamTransport {
+        async fn send_chat_completion(
+            &self,
+            _runtime: &SharedAiRuntime,
+            _app_cfg: &AppConfig,
+            _bearer_token: &str,
+            request: OpenAiChatCompletionRequest,
+            on_chunk: &mut (dyn FnMut(Vec<u8>) -> Result<(), String> + Send),
+        ) -> Result<HttpResponseOutput, String> {
+            let mut state = self.state.lock().unwrap();
+            state.calls += 1;
+            state.requests.push(request);
+            drop(state);
+
+            for chunk in &self.chunks {
+                on_chunk(chunk.clone())?;
+            }
+
+            let full_body = self.chunks.concat();
+            Ok(HttpResponseOutput {
+                ok: true,
+                status: 200,
+                headers: HashMap::from([(
+                    "content-type".to_string(),
+                    "text/event-stream".to_string(),
+                )]),
+                body_base64: BASE64.encode(&full_body),
+                used_fake_sni: false,
+                ip: Some("127.0.0.1".to_string()),
+                timing: TimingInfo {
+                    connect_ms: 1,
+                    tls_ms: 0,
+                    first_byte_ms: 1,
+                    total_ms: 1,
+                },
+                redirects: vec![],
+                body_size: full_body.len(),
+            })
+        }
+    }
+
+    fn test_runtime() -> SharedAiRuntime {
+        SharedAiRuntime::from_provider_embedded(
+            Some("openai_reasoning"),
+            Some("sk-test"),
+            Some("2026-04-23.1"),
+            Some("https://shared.example/v1"),
+            Some("deepseek-v3.2"),
+            None,
+        )
+    }
+
+    fn test_factory() -> SharedCredentialFactory {
+        let store = CredentialStoreFactory::create(
+            &CredentialConfig::default().with_storage(StorageType::Memory),
+        )
+        .unwrap();
+        Arc::new(Mutex::new(Some(store)))
+    }
+
+    #[tokio::test]
+    async fn stream_commit_generation_emits_legacy_status_sequence() {
+        let transport = StubStreamTransport::new(vec![
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"analyze diff\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"type\\\":\\\"feat\\\",\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"\\\"scope\\\":\\\"ai\\\",\\\"subject\\\":\\\"恢复渐进状态输出\\\",\\\"details\\\":[]}\"}}],\"usage\":{\"prompt_tokens\":21,\"completion_tokens\":13}}\n\n",
+            "data: [DONE]\n\n",
+        ]);
+        let mut sink = CapturingProgressSink::default();
+
+        let result = generate_commit_message_with_transport(
+            &test_runtime(),
+            &AppConfig::default(),
+            &test_factory(),
+            GenerateCommitMessageInput {
+                request_id: "req-commit-stream".to_string(),
+                diff: "diff --git a/src/lib.rs b/src/lib.rs\n+pub fn stream_status() {}\n"
+                    .to_string(),
+            },
+            &mut sink,
+            &transport,
+        )
+        .await
+        .expect("commit streaming generation should succeed");
+
+        assert_eq!(result.r#type, "feat");
+        assert_eq!(result.scope, "ai");
+        assert_eq!(result.subject, "恢复渐进状态输出");
+        assert_eq!(result.usage.prompt_tokens, 21);
+        assert_eq!(result.usage.completion_tokens, 13);
+        assert_eq!(
+            &sink.statuses[..3],
+            &["解析 Diff 结构...", "计算 Token 数量...", "生成提交信息..."]
+        );
+        assert!(sink.statuses[3].starts_with("思考中: "));
+        assert!(sink.statuses[3].ends_with(" tokens"));
+        assert!(sink
+            .statuses
+            .iter()
+            .skip(4)
+            .any(|status| status.starts_with("输出中: ")));
+        assert!(sink
+            .statuses
+            .iter()
+            .all(|status| is_allowed_shared_ai_status(status)));
+    }
+
+    #[tokio::test]
+    async fn stream_pr_generation_emits_legacy_status_sequence() {
+        let transport = StubStreamTransport::new(vec![
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"review commits\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"title\\\":\\\"feat(ai): 恢复渐进状态输出\\\",\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"\\\"body\\\":\\\"## 变更概述\\\\n- 恢复旧状态\\\\n\\\\n## 变更内容\\\\n- 后端单次流式请求\\\"}\"}}],\"usage\":{\"prompt_tokens\":18,\"completion_tokens\":11}}\n\n",
+            "data: [DONE]\n\n",
+        ]);
+        let mut sink = CapturingProgressSink::default();
+
+        let result = generate_pr_description_with_transport(
+            &test_runtime(),
+            &AppConfig::default(),
+            &test_factory(),
+            GeneratePrDescriptionInput {
+                request_id: "req-pr-stream".to_string(),
+                commits: vec!["feat(ai): 恢复渐进状态输出".to_string()],
+                context: Some("验证 PR 渐进状态恢复。".to_string()),
+            },
+            &mut sink,
+            &transport,
+        )
+        .await
+        .expect("PR streaming generation should succeed");
+
+        assert_eq!(result.title, "feat(ai): 恢复渐进状态输出");
+        assert!(result.body.contains("## 变更概述"));
+        assert_eq!(result.usage.prompt_tokens, 18);
+        assert_eq!(result.usage.completion_tokens, 11);
+        assert_eq!(&sink.statuses[..2], &["准备提交记录...", "生成中..."]);
+        assert!(sink.statuses[2].starts_with("思考中: "));
+        assert!(sink.statuses[2].ends_with(" tokens"));
+        assert!(sink
+            .statuses
+            .iter()
+            .skip(3)
+            .any(|status| status.starts_with("输出中: ")));
+        assert!(sink
+            .statuses
+            .iter()
+            .all(|status| is_allowed_shared_ai_status(status)));
+    }
+
+    #[tokio::test]
+    async fn streaming_generation_uses_single_upstream_request() {
+        let transport = StubStreamTransport::new(vec![
+            "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"type\\\":\\\"feat\\\",\\\"scope\\\":\\\"ai\\\",\\\"subject\\\":\\\"单请求流式恢复\\\",\\\"details\\\":[]}\"}}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":7}}\n\n",
+            "data: [DONE]\n\n",
+        ]);
+        let mut sink = CapturingProgressSink::default();
+
+        let result = generate_commit_message_with_transport(
+            &test_runtime(),
+            &AppConfig::default(),
+            &test_factory(),
+            GenerateCommitMessageInput {
+                request_id: "req-single-stream".to_string(),
+                diff: "diff --git a/src/lib.rs b/src/lib.rs\n+pub fn stream_once() {}\n"
+                    .to_string(),
+            },
+            &mut sink,
+            &transport,
+        )
+        .await
+        .expect("single streaming request should succeed");
+
+        let request = transport.first_request();
+        assert_eq!(transport.calls(), 1);
+        assert!(request.stream);
+        assert_eq!(
+            request
+                .stream_options
+                .as_ref()
+                .map(|options| options.include_usage),
+            Some(true)
+        );
+        assert_eq!(result.subject, "单请求流式恢复");
+        assert_eq!(result.usage.prompt_tokens, 9);
+        assert_eq!(result.usage.completion_tokens, 7);
+    }
+
+    #[test]
+    fn stream_token_statuses_use_legacy_format() {
+        let mut collector = OpenAiStreamCollector::default();
+        let mut sink = CapturingProgressSink::default();
+
+        collector
+            .push_chunk(
+                b"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hello world\",\"content\":\"done\"}}]}\n\n",
+                &mut sink,
+            )
+            .unwrap();
+
+        let token_statuses = sink
+            .statuses
+            .into_iter()
+            .filter(|status| status.starts_with("思考中: ") || status.starts_with("输出中: "))
+            .collect::<Vec<_>>();
+
+        assert!(!token_statuses.is_empty());
+        assert!(token_statuses
+            .iter()
+            .all(|status| is_allowed_shared_ai_status(status)));
+    }
+
+    #[test]
+    fn stream_token_statuses_are_chunk_independent() {
+        let mut split_collector = OpenAiStreamCollector::default();
+        let mut split_sink = CapturingProgressSink::default();
+        let mut whole_collector = OpenAiStreamCollector::default();
+        let mut whole_sink = CapturingProgressSink::default();
+
+        split_collector
+            .push_chunk(
+                b"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hel\"}}]}\n\n",
+                &mut split_sink,
+            )
+            .unwrap();
+        split_collector
+            .push_chunk(
+                b"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"lo\"}}]}\n\n",
+                &mut split_sink,
+            )
+            .unwrap();
+        split_collector
+            .push_chunk(
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"wor\"}}]}\n\n",
+                &mut split_sink,
+            )
+            .unwrap();
+        split_collector
+            .push_chunk(
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"ld\"}}]}\n\n",
+                &mut split_sink,
+            )
+            .unwrap();
+
+        whole_collector
+            .push_chunk(
+                b"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hello\"}}]}\n\n",
+                &mut whole_sink,
+            )
+            .unwrap();
+        whole_collector
+            .push_chunk(
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n",
+                &mut whole_sink,
+            )
+            .unwrap();
+
+        let split_reasoning = split_sink
+            .statuses
+            .iter()
+            .rev()
+            .find(|status| status.starts_with("思考中: "))
+            .unwrap();
+        let whole_reasoning = whole_sink
+            .statuses
+            .iter()
+            .rev()
+            .find(|status| status.starts_with("思考中: "))
+            .unwrap();
+        let split_output = split_sink
+            .statuses
+            .iter()
+            .rev()
+            .find(|status| status.starts_with("输出中: "))
+            .unwrap();
+        let whole_output = whole_sink
+            .statuses
+            .iter()
+            .rev()
+            .find(|status| status.starts_with("输出中: "))
+            .unwrap();
+
+        assert_eq!(split_reasoning, whole_reasoning);
+        assert_eq!(split_output, whole_output);
+    }
+
+    async fn spawn_stream_test_server(status: u16, body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let address = listener.local_addr().expect("read server address");
+        let make_service = make_service_fn(move |_| async move {
+            Ok::<_, Infallible>(service_fn(move |_| async move {
+                Ok::<_, Infallible>(
+                    Response::builder()
+                        .status(status)
+                        .header("content-type", "application/json")
+                        .body(Body::from(body))
+                        .expect("build response"),
+                )
+            }))
+        });
+        let server = Server::from_tcp(listener)
+            .expect("create test server")
+            .serve(make_service);
+
+        tokio::spawn(async move {
+            let _ = server.await;
+        });
+
+        format!("http://{address}/v1")
+    }
+
+    #[tokio::test]
+    async fn non_success_stream_response_preserves_http_status_error_mapping() {
+        let endpoint = Box::leak(
+            spawn_stream_test_server(408, "timeout\n\n")
+                .await
+                .into_boxed_str(),
+        );
+        let runtime = SharedAiRuntime::from_provider_embedded(
+            Some("openai_reasoning"),
+            Some("sk-test"),
+            Some("2026-04-23.1"),
+            Some(endpoint),
+            Some("deepseek-v3.2"),
+            None,
+        );
+        let request = build_openai_request(
+            &runtime,
+            vec![OpenAiChatMessageRequest {
+                role: "user",
+                content: "hello".to_string(),
+            }],
+        );
+        let mut collector = OpenAiStreamCollector::default();
+        let mut sink = CapturingProgressSink::default();
+        let mut on_chunk = |chunk: Vec<u8>| collector.push_chunk(&chunk, &mut sink);
+
+        let error = post_chat_completion_with_transport(
+            &runtime,
+            &AppConfig::default(),
+            "sk-test",
+            request,
+            &mut on_chunk,
+            &RuntimeSharedAiTransport,
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(error, "shared_ai_upstream_timeout");
     }
 
     #[derive(Clone)]
