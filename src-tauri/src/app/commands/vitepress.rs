@@ -16,9 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Emitter, Runtime, State, Window};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
-use tauri_plugin_shell::ShellExt;
 use tokio::fs;
 use tokio::sync::Mutex as AsyncMutex;
+
+use super::vitepress_runtime::{apply_bun_command_spec, BunCommandSpec};
 
 // ============================================================================
 // 状态管理
@@ -97,12 +98,12 @@ pub struct NavItem {
 pub struct DependencyStatus {
     /// 是否已安装
     pub installed: bool,
-    /// pnpm-lock.yaml 是否存在
-    pub pnpm_lock_exists: bool,
+    /// bun.lock 是否存在
+    pub bun_lock_exists: bool,
+    /// bun.lockb 是否存在
+    pub bun_lockb_exists: bool,
     /// node_modules 是否存在
     pub node_modules_exists: bool,
-    /// .pnpm store 是否存在
-    pub pnpm_store_exists: bool,
     /// 是否过期（需要重新安装）
     pub outdated: bool,
     /// 包管理器类型
@@ -131,6 +132,28 @@ pub enum DevServerStatus {
     Running,
     Stopped,
     Error,
+}
+
+enum DevServerStartSignal {
+    Url(String),
+    Terminated(Option<i32>),
+}
+
+async fn wait_for_dev_server_signal(
+    mut rx: tokio::sync::mpsc::Receiver<DevServerStartSignal>,
+    port: Option<u16>,
+) -> Result<String, String> {
+    match tokio::time::timeout(tokio::time::Duration::from_secs(15), rx.recv()).await {
+        Ok(Some(DevServerStartSignal::Url(url))) => Ok(url),
+        Ok(Some(DevServerStartSignal::Terminated(Some(code)))) => Err(format!(
+            "Bundled Bun dev server terminated before reporting a URL (exit code: {code})"
+        )),
+        Ok(Some(DevServerStartSignal::Terminated(None))) => {
+            Err("Bundled Bun dev server terminated before reporting a URL".to_string())
+        }
+        Ok(None) => Ok(format!("http://localhost:{}", port.unwrap_or(5173))),
+        Err(_) => Ok(format!("http://localhost:{}", port.unwrap_or(5173))),
+    }
 }
 
 /// 文档树节点
@@ -308,7 +331,7 @@ pub async fn vitepress_parse_config<R: Runtime>(
         .canonicalize()
         .map_err(|e| e.to_string())?;
 
-    // 2. 生成临时解析脚本 (Node.js)
+    // 2. 生成临时解析脚本 (Bundled Bun)
     let temp_dir = std::env::temp_dir();
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -317,7 +340,7 @@ pub async fn vitepress_parse_config<R: Runtime>(
     let script_path = temp_dir.join(format!("vitepress_parser_{}.mjs", timestamp));
 
     // 处理 Windows UNC 路径 (\\?\)
-    // canonicalize 会生成 \\?\C:\... 格式，Node.js 的 ESM loader 在处理 file:// URL 时可能无法正确解析包含 unc 前缀的路径
+    // canonicalize 会生成 \\?\C:\... 格式，Bundled Bun 在处理 file:// URL 时可能无法正确解析包含 unc 前缀的路径
     let mut path_str = config_abs_path.to_string_lossy().to_string();
     if path_str.starts_with(r"\\?\") {
         path_str = path_str[4..].to_string();
@@ -355,27 +378,31 @@ try {{
         .await
         .map_err(|e| format!("Failed to write temp script: {}", e))?;
 
-    // 3. 执行脚本
-    let output = window
-        .shell()
-        .command("node")
-        .args([script_path.to_string_lossy().to_string()])
-        .current_dir(project)
-        .output()
-        .await
-        .map_err(|e| format!("Failed to execute node script: {}", e))?;
+    // 3. 执行脚本，并在失败路径上也尝试清理临时文件
+    let output_result = match apply_bun_command_spec(
+        &window,
+        BunCommandSpec::parse_script(script_path.to_string_lossy().to_string()),
+    ) {
+        Ok(command) => command
+            .current_dir(project)
+            .output()
+            .await
+            .map_err(|e| format!("Failed to execute bundled Bun parser: {e}")),
+        Err(e) => Err(format!("Bundled Bun sidecar is unavailable: {e}")),
+    };
 
-    // 清理临时文件 (不阻塞)
     let _ = fs::remove_file(&script_path).await;
+
+    let output = output_result?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Config parsing failed: {}", stderr));
+        return Err(format!("Bundled Bun config parsing failed: {}", stderr));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let config: VitePressConfig = serde_json::from_str(&stdout)
-        .map_err(|e| format!("Failed to parse config JSON: {} (stdout: {})", e, stdout))?;
+        .map_err(|e| format!("Failed to parse bundled Bun config JSON: {} (stdout: {})", e, stdout))?;
 
     Ok(config)
 }
@@ -387,24 +414,23 @@ pub async fn vitepress_check_dependencies(
 ) -> Result<DependencyStatus, String> {
     let project = Path::new(&project_path);
 
-    let pnpm_lock = project.join("pnpm-lock.yaml");
+    let bun_lock = project.join("bun.lock");
+    let bun_lockb = project.join("bun.lockb");
     let node_modules = project.join("node_modules");
-    let pnpm_store = node_modules.join(".pnpm");
 
-    let pnpm_lock_exists = pnpm_lock.exists();
+    let bun_lock_exists = bun_lock.exists();
+    let bun_lockb_exists = bun_lockb.exists();
     let node_modules_exists = node_modules.exists();
-    let pnpm_store_exists = pnpm_store.exists();
 
-    // 简单判断：node_modules/.pnpm 存在则认为已安装
-    let installed = pnpm_lock_exists && pnpm_store_exists;
+    let installed = (bun_lock_exists || bun_lockb_exists) && node_modules_exists;
 
     Ok(DependencyStatus {
         installed,
-        pnpm_lock_exists,
+        bun_lock_exists,
+        bun_lockb_exists,
         node_modules_exists,
-        pnpm_store_exists,
         outdated: false, // TODO: 更精确的过期检测
-        package_manager: "pnpm".to_string(),
+        package_manager: "bun".to_string(),
     })
 }
 
@@ -860,47 +886,18 @@ pub async fn vitepress_delete(path: String) -> Result<bool, String> {
     Ok(true)
 }
 
-/// 安装依赖（删除 node_modules 后运行 pnpm install）
+/// 安装依赖（直接运行 bundled Bun install）
 #[tauri::command(rename_all = "camelCase")]
 pub async fn vitepress_install_dependencies<R: Runtime>(
     project_path: String,
     window: Window<R>,
 ) -> Result<(), String> {
-    // 先删除 node_modules 目录
-    let node_modules_path = Path::new(&project_path).join("node_modules");
-    if node_modules_path.exists() {
-        window
-            .emit("vitepress://install-progress", "正在删除 node_modules...")
-            .ok();
-        fs::remove_dir_all(&node_modules_path)
-            .await
-            .map_err(|e| format!("Failed to remove node_modules: {}", e))?;
-        window
-            .emit("vitepress://install-progress", "node_modules 已删除")
-            .ok();
-    }
-
-    // Windows: 使用 cmd /C 执行 pnpm install
-    #[cfg(target_os = "windows")]
-    let (mut rx, _child) = window
-        .shell()
-        .command("cmd")
-        .args(["/C", "pnpm install"])
+    let (mut rx, _child) = apply_bun_command_spec(&window, BunCommandSpec::install())
+        .map_err(|e| format!("Bundled Bun sidecar is unavailable: {e}"))?
         .env("FORCE_COLOR", "1") // 强制彩色输出
         .current_dir(Path::new(&project_path))
         .spawn()
-        .map_err(|e| format!("Failed to spawn pnpm install: {}", e))?;
-
-    // 非 Windows: 直接调用 pnpm
-    #[cfg(not(target_os = "windows"))]
-    let (mut rx, _child) = window
-        .shell()
-        .command("pnpm")
-        .args(["install"])
-        .env("FORCE_COLOR", "1") // 强制彩色输出
-        .current_dir(Path::new(&project_path))
-        .spawn()
-        .map_err(|e| format!("Failed to spawn pnpm install: {}", e))?;
+        .map_err(|e| format!("Failed to spawn bundled Bun install: {e}"))?;
 
     let window_clone = window.clone();
     tauri::async_runtime::spawn(async move {
@@ -937,44 +934,18 @@ pub async fn vitepress_start_dev_server<R: Runtime>(
     window: Window<R>,
     state: State<'_, DevServerState>,
 ) -> Result<DevServerInfo, String> {
-    let mut args = vec!["run", "docs:dev"];
-    let port_str = port.map(|p| p.to_string()); // Keep alive longer
-    if let Some(ref p) = port_str {
-        args.push("--port");
-        args.push(p);
-    }
-
     // Check if port is available? (Optional)
 
-    #[cfg(target_os = "windows")]
-    let (mut rx, child) = {
-        let mut cmd_args = vec!["/C", "pnpm", "run", "docs:dev"];
-        if let Some(ref p) = port_str {
-            cmd_args.push("--port");
-            cmd_args.push(p);
-        }
-        window
-            .shell()
-            .command("cmd")
-            .args(&cmd_args)
-            .current_dir(Path::new(&project_path))
-            .spawn()
-            .map_err(|e| format!("Failed to start dev server: {}", e))?
-    };
-
-    #[cfg(not(target_os = "windows"))]
-    let (mut rx, child) = window
-        .shell()
-        .command("pnpm")
-        .args(&args)
+    let (mut rx, child) = apply_bun_command_spec(&window, BunCommandSpec::docs_dev(port))
+        .map_err(|e| format!("Bundled Bun sidecar is unavailable: {e}"))?
         .current_dir(Path::new(&project_path))
         .spawn()
-        .map_err(|e| format!("Failed to start dev server: {}", e))?;
+        .map_err(|e| format!("Failed to start bundled Bun dev server: {e}"))?;
 
     let pid = child.pid();
 
-    // Channel to receive URL
-    let (tx, mut rx_url) = tokio::sync::mpsc::channel(1);
+    // Channel to receive dev server start signal
+    let (tx, rx_start_signal) = tokio::sync::mpsc::channel(1);
     let window_clone = window.clone();
 
     tauri::async_runtime::spawn(async move {
@@ -1004,7 +975,7 @@ pub async fn vitepress_start_dev_server<R: Runtime>(
                                     })
                                     .to_string();
                                 if !final_url.is_empty() {
-                                    tx.send(final_url).await.ok();
+                                    tx.send(DevServerStartSignal::Url(final_url)).await.ok();
                                     url_found = true;
                                 }
                             }
@@ -1021,6 +992,13 @@ pub async fn vitepress_start_dev_server<R: Runtime>(
                         .emit("vitepress://dev-server-output", &msg)
                         .ok();
                 }
+                CommandEvent::Terminated(payload) => {
+                    if !url_found {
+                        tx.send(DevServerStartSignal::Terminated(payload.code))
+                            .await
+                            .ok();
+                    }
+                }
                 _ => {}
             }
         }
@@ -1029,12 +1007,14 @@ pub async fn vitepress_start_dev_server<R: Runtime>(
     // Store child
     state.servers.lock().unwrap().insert(pid, child);
 
-    // Wait for URL (max 15s)
-    let url = match tokio::time::timeout(tokio::time::Duration::from_secs(15), rx_url.recv()).await
-    {
-        Ok(Some(u)) => u,
-        Ok(None) => format!("http://localhost:{}", port.unwrap_or(5173)),
-        Err(_) => format!("http://localhost:{}", port.unwrap_or(5173)),
+    let url = match wait_for_dev_server_signal(rx_start_signal, port).await {
+        Ok(url) => url,
+        Err(error) => {
+            if let Some(child) = state.servers.lock().unwrap().remove(&pid) {
+                let _ = child.kill();
+            }
+            return Err(error);
+        }
     };
 
     Ok(DevServerInfo {
@@ -1401,6 +1381,39 @@ pub async fn vitepress_get_components(project_root: String) -> Result<Vec<VueCom
     components.sort_by(|a, b| a.name.cmp(&b.name));
 
     Ok(components)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{wait_for_dev_server_signal, DevServerStartSignal};
+
+    #[tokio::test]
+    async fn wait_for_dev_server_returns_url_when_url_arrives() {
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        tx.send(DevServerStartSignal::Url(
+            "http://127.0.0.1:4173/".to_string(),
+        ))
+        .await
+        .unwrap();
+
+        let url = wait_for_dev_server_signal(rx, Some(4173)).await.unwrap();
+
+        assert_eq!(url, "http://127.0.0.1:4173/");
+    }
+
+    #[tokio::test]
+    async fn wait_for_dev_server_errors_when_process_terminates_before_url() {
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        tx.send(DevServerStartSignal::Terminated(Some(1)))
+            .await
+            .unwrap();
+
+        let error = wait_for_dev_server_signal(rx, Some(4173))
+            .await
+            .unwrap_err();
+
+        assert!(error.contains("terminated before reporting a URL"));
+    }
 }
 
 /// 解析 Vue 组件内容

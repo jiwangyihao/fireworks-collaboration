@@ -44,9 +44,9 @@ export interface NavItem {
 /** 依赖状态 */
 export interface DependencyStatus {
   installed: boolean;
-  pnpmLockExists: boolean;
+  bunLockExists: boolean;
+  bunLockbExists: boolean;
   nodeModulesExists: boolean;
-  pnpmStoreExists: boolean;
   outdated: boolean;
   packageManager: string;
 }
