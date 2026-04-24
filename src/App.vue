@@ -3,6 +3,7 @@ import { RouterView } from "vue-router";
 import { themeChange } from "theme-change";
 import { onMounted, provide, ref } from "vue";
 import { UserInfo } from "@/utils/github-auth.ts";
+import { isReleaseChannel } from "@/router/dev-only";
 // import GlobalErrors from "@/components/GlobalErrors.vue";
 import GlobalToast from "@/components/feedback/GlobalToast.vue";
 
@@ -52,13 +53,18 @@ const authenticated = ref(false);
 provide("authenticated", authenticated);
 const user = ref<UserInfo | null>(null);
 provide("user", user);
+const showDevToolsEntry = !isReleaseChannel();
 </script>
 
 <template>
   <!-- 右上角固定的全局导航区域 -->
   <header class="fixed top-0 right-0 p-3 flex h-14 gap-3 items-center z-10">
     <!-- 开发调试链接 -->
-    <RouterLink to="/dev-tools" class="btn btn-sm btn-ghost gap-1.5">
+    <RouterLink
+      v-if="showDevToolsEntry"
+      to="/dev-tools"
+      class="btn btn-sm btn-ghost gap-1.5"
+    >
       <svg
         xmlns="http://www.w3.org/2000/svg"
         width="16"
