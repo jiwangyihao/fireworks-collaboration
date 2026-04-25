@@ -40,7 +40,12 @@ bench = []
 
 [build-dependencies]
 dotenvy = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
 tauri-build = { version = "2", features = [] }
+ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate-zlib"] }
 
 [dependencies]
 # Tauri 核心依赖（禁用默认的 wry/webview2，由 feature flag 控制）

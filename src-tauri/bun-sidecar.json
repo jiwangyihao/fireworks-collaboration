@@ -1,0 +1,6 @@
+{
+  "version": "1.3.13",
+  "windowsX64ZipUrl": "https://github.com/oven-sh/bun/releases/download/bun-v1.3.13/bun-windows-x64.zip",
+  "windowsX64ExeName": "bun-windows-x64/bun.exe",
+  "windowsX64Sha256": "8dc0cd4351f596df6bb71c03575168078bb0f9872ef4d5ff1b8579dd9507cf70"
+}

@@ -1,4 +1,10 @@
+#[cfg(feature = "tauri-app")]
+#[path = "build_support/bun_sidecar.rs"]
+mod bun_sidecar;
+
 use std::{fs, path::PathBuf};
+#[cfg(feature = "tauri-app")]
+use std::{fs::File, io, path::Path};
 
 fn normalized_env(name: &str) -> Option<String> {
     std::env::var(name)
@@ -68,8 +74,86 @@ fn prepare_shared_ai_env(load_local_env: bool) {
     write_shared_ai_env_module(load_local_env);
 }
 
+fn track_bun_sidecar_config() {
+    println!("cargo:rerun-if-changed=bun-sidecar.json");
+}
+
+#[cfg(feature = "tauri-app")]
+fn target_triple() -> Option<String> {
+    normalized_env("TARGET")
+}
+
+#[cfg(feature = "tauri-app")]
+fn manifest_dir() -> PathBuf {
+    PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
+}
+
+#[cfg(feature = "tauri-app")]
+fn out_dir() -> PathBuf {
+    PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"))
+}
+
+#[cfg(feature = "tauri-app")]
+struct RealSidecarIo;
+
+#[cfg(feature = "tauri-app")]
+impl bun_sidecar::SidecarIo for RealSidecarIo {
+    fn download(&self, url: &str, destination: &Path) -> Result<(), String> {
+        let response = ureq::get(url)
+            .call()
+            .map_err(|error| format!("download {url}: {error}"))?;
+        let mut reader = response.into_reader();
+        let mut file = File::create(destination)
+            .map_err(|error| format!("create {}: {error}", destination.display()))?;
+
+        io::copy(&mut reader, &mut file)
+            .map_err(|error| format!("write {}: {error}", destination.display()))?;
+
+        Ok(())
+    }
+
+    fn extract_file(
+        &self,
+        zip_path: &Path,
+        inner_path: &str,
+        destination: &Path,
+    ) -> Result<(), String> {
+        let zip_file = File::open(zip_path)
+            .map_err(|error| format!("open {}: {error}", zip_path.display()))?;
+        let mut archive = zip::ZipArchive::new(zip_file)
+            .map_err(|error| format!("read {}: {error}", zip_path.display()))?;
+        let mut entry = archive.by_name(inner_path).map_err(|error| {
+            format!("extract {inner_path} from {}: {error}", zip_path.display())
+        })?;
+        let mut output = File::create(destination)
+            .map_err(|error| format!("create {}: {error}", destination.display()))?;
+
+        io::copy(&mut entry, &mut output)
+            .map_err(|error| format!("write {}: {error}", destination.display()))?;
+
+        Ok(())
+    }
+}
+
+#[cfg(feature = "tauri-app")]
+fn prepare_bun_sidecar() {
+    let manifest_dir = manifest_dir();
+    let config_path = manifest_dir.join("bun-sidecar.json");
+    let config = bun_sidecar::load_config(&config_path).unwrap_or_else(|error| {
+        panic!(
+            "load Bun sidecar config from {}: {error}",
+            config_path.display()
+        )
+    });
+
+    bun_sidecar::prepare_sidecar_with_io(&manifest_dir, &out_dir(), &config, &RealSidecarIo)
+        .unwrap_or_else(|error| panic!("prepare Bun sidecar: {error}"));
+}
+
 #[cfg(feature = "tauri-app")]
 fn main() {
+    track_bun_sidecar_config();
+
     let profile = std::env::var("PROFILE").unwrap_or_default();
     let is_release = profile == "release";
     let enable_real_smoke =
@@ -103,11 +187,17 @@ fn main() {
         _ => {}
     }
 
+    if bun_sidecar::should_prepare_sidecar(true, target_triple().as_deref()) {
+        prepare_bun_sidecar();
+    }
+
     tauri_build::build();
 }
 
 #[cfg(not(feature = "tauri-app"))]
 fn main() {
+    track_bun_sidecar_config();
+
     let enable_real_smoke =
         std::env::var("ENABLE_REAL_SHARED_AI_SMOKE").ok().as_deref() == Some("1");
     prepare_shared_ai_env(enable_real_smoke);
