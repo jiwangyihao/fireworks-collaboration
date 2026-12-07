@@ -136,7 +136,23 @@ pub enum DevServerStatus {
 
 enum DevServerStartSignal {
     Url(String),
-    Terminated(Option<i32>),
+    Terminated {
+        code: Option<i32>,
+        stdout: String,
+        stderr: String,
+    },
+}
+
+fn append_process_output_section(message: &mut String, label: &str, output: &str) {
+    let output = output.trim();
+    if output.is_empty() {
+        return;
+    }
+
+    message.push_str("\n\n");
+    message.push_str(label);
+    message.push_str(":\n");
+    message.push_str(output);
 }
 
 async fn wait_for_dev_server_signal(
@@ -145,11 +161,20 @@ async fn wait_for_dev_server_signal(
 ) -> Result<String, String> {
     match tokio::time::timeout(tokio::time::Duration::from_secs(15), rx.recv()).await {
         Ok(Some(DevServerStartSignal::Url(url))) => Ok(url),
-        Ok(Some(DevServerStartSignal::Terminated(Some(code)))) => Err(format!(
-            "Bundled Bun dev server terminated before reporting a URL (exit code: {code})"
-        )),
-        Ok(Some(DevServerStartSignal::Terminated(None))) => {
-            Err("Bundled Bun dev server terminated before reporting a URL".to_string())
+        Ok(Some(DevServerStartSignal::Terminated {
+            code,
+            stdout,
+            stderr,
+        })) => {
+            let mut message = match code {
+                Some(code) => format!(
+                    "Bundled Bun dev server terminated before reporting a URL (exit code: {code})"
+                ),
+                None => "Bundled Bun dev server terminated before reporting a URL".to_string(),
+            };
+            append_process_output_section(&mut message, "Bundled Bun stdout", &stdout);
+            append_process_output_section(&mut message, "Bundled Bun stderr", &stderr);
+            Err(message)
         }
         Ok(None) => Ok(format!("http://localhost:{}", port.unwrap_or(5173))),
         Err(_) => Ok(format!("http://localhost:{}", port.unwrap_or(5173))),
@@ -401,8 +426,12 @@ try {{
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let config: VitePressConfig = serde_json::from_str(&stdout)
-        .map_err(|e| format!("Failed to parse bundled Bun config JSON: {} (stdout: {})", e, stdout))?;
+    let config: VitePressConfig = serde_json::from_str(&stdout).map_err(|e| {
+        format!(
+            "Failed to parse bundled Bun config JSON: {} (stdout: {})",
+            e, stdout
+        )
+    })?;
 
     Ok(config)
 }
@@ -950,10 +979,13 @@ pub async fn vitepress_start_dev_server<R: Runtime>(
 
     tauri::async_runtime::spawn(async move {
         let mut url_found = false;
+        let mut stdout = String::new();
+        let mut stderr = String::new();
         while let Some(event) = rx.recv().await {
             match event {
                 CommandEvent::Stdout(line) => {
                     let msg = String::from_utf8_lossy(&line).to_string();
+                    stdout.push_str(&msg);
 
                     // Try to find URL
                     if !url_found {
@@ -988,16 +1020,22 @@ pub async fn vitepress_start_dev_server<R: Runtime>(
                 }
                 CommandEvent::Stderr(line) => {
                     let msg = String::from_utf8_lossy(&line).to_string();
+                    stderr.push_str(&msg);
                     window_clone
                         .emit("vitepress://dev-server-output", &msg)
                         .ok();
                 }
                 CommandEvent::Terminated(payload) => {
                     if !url_found {
-                        tx.send(DevServerStartSignal::Terminated(payload.code))
-                            .await
-                            .ok();
+                        tx.send(DevServerStartSignal::Terminated {
+                            code: payload.code,
+                            stdout,
+                            stderr,
+                        })
+                        .await
+                        .ok();
                     }
+                    break;
                 }
                 _ => {}
             }
@@ -1404,15 +1442,39 @@ mod tests {
     #[tokio::test]
     async fn wait_for_dev_server_errors_when_process_terminates_before_url() {
         let (tx, rx) = tokio::sync::mpsc::channel(1);
-        tx.send(DevServerStartSignal::Terminated(Some(1)))
-            .await
-            .unwrap();
+        tx.send(DevServerStartSignal::Terminated {
+            code: Some(1),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+        .await
+        .unwrap();
 
         let error = wait_for_dev_server_signal(rx, Some(4173))
             .await
             .unwrap_err();
 
         assert!(error.contains("terminated before reporting a URL"));
+    }
+
+    #[tokio::test]
+    async fn wait_for_dev_server_error_includes_process_output() {
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        tx.send(DevServerStartSignal::Terminated {
+            code: Some(1),
+            stdout: "stdout: docs:dev script started".to_string(),
+            stderr: "stderr: Missing script docs:dev".to_string(),
+        })
+        .await
+        .unwrap();
+
+        let error = wait_for_dev_server_signal(rx, Some(4173))
+            .await
+            .unwrap_err();
+
+        assert!(error.contains("exit code: 1"));
+        assert!(error.contains("stdout: docs:dev script started"));
+        assert!(error.contains("stderr: Missing script docs:dev"));
     }
 }
 

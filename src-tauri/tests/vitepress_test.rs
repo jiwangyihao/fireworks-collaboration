@@ -219,7 +219,9 @@ async fn test_vitepress_check_dependencies() {
 
     // Case 2: bun.lock without node_modules is not enough
     fs::write(root.join("bun.lock"), "").unwrap();
-    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    let status = vitepress_check_dependencies(root_str.clone())
+        .await
+        .unwrap();
     assert!(!status.installed);
     assert!(status.bun_lock_exists);
     assert!(!status.bun_lockb_exists);
@@ -228,7 +230,9 @@ async fn test_vitepress_check_dependencies() {
 
     // Case 3: bun.lockb without node_modules is not enough
     fs::write(root.join("bun.lockb"), "legacy").unwrap();
-    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    let status = vitepress_check_dependencies(root_str.clone())
+        .await
+        .unwrap();
     assert!(!status.installed);
     assert!(!status.bun_lock_exists);
     assert!(status.bun_lockb_exists);
@@ -238,7 +242,9 @@ async fn test_vitepress_check_dependencies() {
     // Case 4: node_modules only is not enough
     let node_modules = root.join("node_modules");
     fs::create_dir(&node_modules).unwrap();
-    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    let status = vitepress_check_dependencies(root_str.clone())
+        .await
+        .unwrap();
     assert!(!status.installed);
     assert!(!status.bun_lock_exists);
     assert!(!status.bun_lockb_exists);
@@ -246,7 +252,9 @@ async fn test_vitepress_check_dependencies() {
 
     // Case 5: bun.lock + node_modules
     fs::write(root.join("bun.lock"), "").unwrap();
-    let status = vitepress_check_dependencies(root_str.clone()).await.unwrap();
+    let status = vitepress_check_dependencies(root_str.clone())
+        .await
+        .unwrap();
     assert!(status.installed);
     assert!(status.bun_lock_exists);
     assert!(status.node_modules_exists);

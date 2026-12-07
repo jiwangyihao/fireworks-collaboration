@@ -71,10 +71,19 @@ Windows 版 Bun 以 sidecar 方式随应用一起分发。
 建议配置：
 
 1. 在 `src-tauri/tauri.conf.json` 的 `bundle.externalBin` 中增加 `bin/bun`。
-2. 将实际二进制放在 `src-tauri/bin/`，按 Tauri sidecar 约定使用目标三元组后缀命名；本轮验收先锁定 Windows `x86_64-pc-windows-msvc`，对应文件名为：
-   - `bun-x86_64-pc-windows-msvc.exe`
-3. Rust 运行时 helper 明确通过 `window.shell().sidecar("bun")` 构造命令，避免回退到系统 PATH。
-4. 在进入 Windows `tauri dev/build` 之前，`src-tauri/bin/bun-x86_64-pc-windows-msvc.exe` 必须已存在；这一点属于构建前置条件，而不是运行时兜底逻辑。
+2. 不再把解压后的 `bun-x86_64-pc-windows-msvc.exe` 直接提交到仓库；改为在构建期自动准备 sidecar。
+3. 在项目内新增一份明确的 Bun sidecar 配置文件（例如 `src-tauri/bun-sidecar.json`），至少包含：
+   - `version`
+   - `windowsX64ZipUrl`
+   - `windowsX64ExeName`
+4. `src-tauri/build.rs` 在 Windows + `tauri-app` 的 Tauri 构建链路中读取该配置：
+   - 若 `src-tauri/bin/bun-x86_64-pc-windows-msvc.exe` 已存在，且本地 version/hash stamp 与配置一致，则直接复用；
+   - 若不存在，则下载固定版本的官方 `bun-windows-x64.zip`；
+   - 下载完成后自动解压出 `bun.exe`，并落位为 `src-tauri/bin/bun-x86_64-pc-windows-msvc.exe`；
+   - 下载或解压失败时，在构建期直接失败，返回明确错误。
+5. Rust 运行时 helper 明确通过 `window.shell().sidecar("bun")` 构造命令，避免回退到系统 PATH。
+
+当前已确认官方 `bun-windows-x64.zip` 体积约为 42 MB，但本轮方案明确选择“构建时下载固定版本 zip”；解压后的 `bun-x86_64-pc-windows-msvc.exe` 约为 112 MB，不能直接提交到 GitHub 仓库中。
 
 ### 平台边界
 
@@ -93,6 +102,20 @@ Windows 版 Bun 以 sidecar 方式随应用一起分发。
 3. 迁移完成后，如果 `cmd` / `powershell` 已无剩余调用点，则一并移除；只保留仍有实际调用方的能力，例如 `explorer`。
 
 这样可以把 JS 运行时能力从“允许访问系统任意安装版本”收紧为“只允许应用内置 Bun”。
+
+### `src-tauri/build.rs` 与 Bun sidecar 配置
+
+为支持“构建时下载而不是直接提交 exe”，需要把 sidecar 资源准备逻辑前移到构建链：
+
+1. `src-tauri/build.rs` 新增 Windows 下的 Bun sidecar 准备逻辑。
+2. 该逻辑只读取项目内配置文件，不把版本号和下载 URL 散落成多处硬编码。
+3. sidecar 目标路径固定为 `src-tauri/bin/bun-x86_64-pc-windows-msvc.exe`，继续兼容 Tauri `externalBin = ["bin/bun"]`。
+4. `src-tauri/build.rs` 必须把仓库中的 `src-tauri/bun-sidecar.json` 作为唯一事实来源；在 build script 内部应通过 `bun-sidecar.json` 或 `CARGO_MANIFEST_DIR/bun-sidecar.json` 读取，并声明 `cargo:rerun-if-changed=bun-sidecar.json`。
+5. sidecar 复用不能只看 exe 文件是否存在；必须校验当前落位 sidecar 与配置中的版本一致（例如通过 version/hash stamp），不一致时强制重新下载覆盖。
+6. 下载 zip 与解压临时目录只能放在 `OUT_DIR` 或系统临时目录，成功/失败后都要清理，不能把临时 zip 留在仓库树内。
+7. `src-tauri/bin/bun-x86_64-pc-windows-msvc.exe` 不再作为仓库跟踪文件；需要通过 `.gitignore` 或等价规则避免被误提交。
+8. 构建成功的前提从“仓库里已有 exe”改成“构建过程能自动准备出 exe”。
+9. 构建期下载只在 Windows + `tauri-app` 生效；非 Windows 与纯 `cargo test/nextest` 仍不在本轮验收范围内。
 
 ## 文件级改动设计
 
@@ -204,6 +227,8 @@ GitHub 登录态检查仍然保留，但“未登录”不属于启动失败；�
 
 错误文案应明确指出“内置 Bun 不可用”或“Bun 执行失败”，而不是继续提示用户安装 Node/pnpm。
 
+构建阶段则新增一类前置失败：若 Bun sidecar 下载、解压或落位失败，应在 `tauri dev/build` 阶段直接失败，并明确指出是 sidecar 准备失败，而不是运行时缺依赖。
+
 对于项目初次绑定阶段的 `parseConfig`，若失败原因只是依赖尚未安装，则继续按 best-effort 处理，不升级成页面级阻断错误。
 
 ## 验证策略
@@ -235,8 +260,21 @@ GitHub 登录态检查仍然保留，但“未登录”不属于启动失败；�
    - 安装命令走 `bun install`
    - Dev server 走 `bun run docs:dev`
    - `cwd`、必要环境变量和可选 `--port` 参数传递正确
-3. 原有停止逻辑、URL 提取逻辑与事件流不因运行时切换而退化。
-4. 增加一次 Windows smoke check，至少验证 Bun sidecar 打包落位、capability 白名单生效，以及三条命令各能成功启动一次。
+3. sidecar 构建链：
+   - `src-tauri/build.rs` 必须以 `src-tauri/bun-sidecar.json` 为唯一输入来源，正确读取 `version`、下载 URL、目标 exe 名；
+   - 本地 sidecar 已存在且 version/hash stamp 与配置一致时，必须复用，不再重新下载；
+   - 本地 sidecar 已存在但 stamp/version 与配置不一致时，必须重新下载并覆盖；
+   - 修改 `bun-sidecar.json` 后再次执行构建时，必须重新评估该缓存，证明 `rerun-if-changed` 生效；
+   - `bun-sidecar.json` 缺项、非法或下载/解压失败时，构建必须直接失败；
+   - 下载或解压失败时，`pnpm tauri build` / `pnpm tauri dev` 必须在构建期失败，并明确报出 sidecar 准备失败。
+4. 原有停止逻辑、URL 提取逻辑与事件流不因运行时切换而退化。
+5. 增加一次 Windows smoke check，至少验证：
+   - 在没有预置 `src-tauri/bin/bun-x86_64-pc-windows-msvc.exe` 的情况下，`pnpm tauri build` 或 `pnpm tauri dev` 能自动准备 sidecar；
+   - sidecar 打包落位、capability 白名单生效；
+   - 三条命令各能成功启动一次。
+6. 仓库状态验收：
+   - `src-tauri/bin/bun-x86_64-pc-windows-msvc.exe` 不再作为 Git 跟踪文件；
+   - 推送路径不再因 100 MB 单文件限制被 GitHub 拒绝。
 
 ### 回归
 
@@ -247,11 +285,12 @@ GitHub 登录态检查仍然保留，但“未登录”不属于启动失败；�
 
 ## 风险与约束
 
-1. Windows 版 Bun 二进制体积会直接进入安装包，需要接受包体增长。
+1. Windows 版 Bun 二进制仍会进入安装包，需要接受包体增长。
 2. Bun 与目标项目脚本语义需保持兼容；若 `fireworks-notes-society` 存在 Node/pnpm 专有脚本，本轮切换前需要以 Bun 为准修正调用方式。
 3. 当前只做 Windows；后续扩展到其他平台时，需要补齐对应目标三元组资源与 capability 配置。
 4. 若现有前端/测试仍深度绑定 pnpm 命名，本轮需要顺手收口，不应留下“实际用 Bun，字段还叫 pnpm”的半迁移状态。
 5. 仓库内仍存在少量系统 `git` CLI 辅助路径；本轮只移除启动门禁，不把“全仓库彻底去 Git CLI 依赖”作为完成条件。
+6. 本轮已选“构建时下载”方案，首次 Windows `tauri dev/build` 将依赖网络可达性；需要把下载失败明确定义为构建期失败，而不是运行时兜底逻辑。
 
 ## 结论
 

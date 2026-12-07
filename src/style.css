@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@source "./**/*.{vue,ts,tsx}";
+@source not "../.worktrees";
+@source not "../docs";
+@source not "../src-tauri";
 
 @plugin "daisyui" {
   themes: all;
